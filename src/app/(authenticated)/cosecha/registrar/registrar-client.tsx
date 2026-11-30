@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { HarvestNav, canTypeCui } from "@/components/harvest/harvest-nav";
@@ -34,7 +33,6 @@ export function RegistrarClient({
   canLinkPending: boolean;
   fromEntrega?: boolean;
 }) {
-  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [mode, setMode] = useState<Mode>("nuevo");
   const [shot, setShot] = useState<Shot>("dpiFront");
@@ -59,6 +57,15 @@ export function RegistrarClient({
   const crews = useLiveQuery(() => offlineDb.cuadrillas.orderBy("name").toArray(), []);
   const today = guatemalaTodayISO();
   const openCrews = (crews ?? []).filter((crew) => !crew.endDate || crew.endDate >= today);
+  const chosenCrewId =
+    (cuadrillaId && openCrews.some((crew) => crew.id === cuadrillaId) ? cuadrillaId : "") ||
+    (category === "TEMPORAL" && openCrews.length === 1 ? openCrews[0].id : "");
+
+  useEffect(() => {
+    if (category === "TEMPORAL" && chosenCrewId && chosenCrewId !== cuadrillaId) {
+      setCuadrillaId(chosenCrewId);
+    }
+  }, [category, chosenCrewId, cuadrillaId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,76 +140,45 @@ export function RegistrarClient({
     }
   }
 
-  function resetNew() {
-    for (const url of Object.values(previews)) if (url) URL.revokeObjectURL(url);
-    setPhotos({});
-    setPreviews({});
-    setDescriptors([]);
-    setCuadrillaId("");
-    setNombres("");
-    setApellidos("");
-    setFechaNacimiento("");
-    setCui("");
-    setShot("dpiFront");
-    setCategory("TEMPORAL");
-    setDocumentType("DPI");
+  function missingFields(): string[] {
+    const missing: string[] = [];
+    if (category === "TEMPORAL" && !photos.face) missing.push("la foto de la persona");
+    if (category === "TEMPORAL" && !chosenCrewId) missing.push("la cuadrilla");
+    if (category !== "TEMPORAL") {
+      const required: PhotoSlot[] = documentType === "DPI" ? ["dpiFront", "dpiBack"] : ["partida"];
+      if (required.some((slot) => !photos[slot])) missing.push("las fotos del documento");
+    }
+    if (!nombres.trim()) missing.push("los nombres");
+    if (!apellidos.trim()) missing.push("los apellidos");
+    if (!fechaNacimiento) missing.push("la fecha de nacimiento");
+    if (!cui.trim()) missing.push("el CUI");
+    return missing;
+  }
+
+  function goToEntrega(url: string) {
+    window.location.assign(url);
   }
 
   async function saveNew() {
-    const temporal = category === "TEMPORAL";
-    const required: PhotoSlot[] = temporal
-      ? ["face"]
-      : documentType === "DPI"
-        ? ["dpiFront", "dpiBack"]
-        : ["partida"];
-    if (category === "TEMPORAL" && !cuadrillaId) {
-      setNotice("La cuadrilla es obligatoria para un temporal");
-      return;
-    }
-    if (required.some((slot) => !photos[slot])) {
-      setNotice(temporal ? "Tome la foto de la persona." : "Faltan fotos");
-      return;
-    }
-    const complete = Boolean(nombres.trim() && apellidos.trim() && fechaNacimiento && cui.trim());
-    if (!complete) {
-      setSaving(true);
-      try {
-        await queueEnrollment({
-          chosenCategory: category,
-          cuadrillaId: cuadrillaId || null,
-          documentType,
-          nombres,
-          apellidos,
-          fechaNacimiento,
-          cui,
-          descriptors,
-          detectorScore: null,
-          descriptionScore: null,
-          photos,
-        });
-        resetNew();
-        setNotice("Guardado en el teléfono. Faltan datos: quedará pendiente.");
-      } catch (err) {
-        setNotice(err instanceof Error ? err.message : "No se pudo guardar en el teléfono");
-      } finally {
-        setSaving(false);
-      }
+    const missing = missingFields();
+    if (missing.length > 0) {
+      setNotice(`Falta ${missing.join(", ")}.`);
       return;
     }
     const key = cuiMatchKey(cui);
     const existing = (workers ?? []).find((person) => person.cui === key);
     if (existing) {
       const known = await offlineDb.faceDescriptors.where("workerId").equals(existing.id).count();
-      router.push((known > 0 ? `/cosecha/entrega?persona=${existing.id}` : `/cosecha/entrega?persona=${existing.id}&burst=1`) as never);
-      setSaving(false);
+      goToEntrega(known > 0 ? `/cosecha/entrega?persona=${existing.id}` : `/cosecha/entrega?persona=${existing.id}&burst=1`);
       return;
     }
     setSaving(true);
+    setNotice(null);
     try {
       const clientId = await queueEnrollment({
         chosenCategory: category,
-        cuadrillaId: cuadrillaId || null,
-        documentType,
+        cuadrillaId: chosenCrewId || null,
+        documentType: category === "TEMPORAL" ? "DPI" : documentType,
         nombres,
         apellidos,
         fechaNacimiento,
@@ -212,10 +188,9 @@ export function RegistrarClient({
         descriptionScore: null,
         photos,
       });
-      router.push(`/cosecha/entrega?enroll=${clientId}&burst=1` as never);
+      goToEntrega(`/cosecha/entrega?enroll=${clientId}&burst=1`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "No se pudo guardar en el teléfono");
-    } finally {
       setSaving(false);
     }
   }
@@ -225,7 +200,7 @@ export function RegistrarClient({
       setNotice("Elija la persona");
       return;
     }
-    router.push(`/cosecha/entrega?persona=${existingId}&burst=1` as never);
+    goToEntrega(`/cosecha/entrega?persona=${existingId}&burst=1`);
   }
 
   async function pickByCui() {
@@ -246,7 +221,7 @@ export function RegistrarClient({
   }).slice(0, 8);
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-4">
+    <div className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-4 pb-28">
       <HarvestNav role={role} />
       <h1 className="text-2xl font-semibold text-finca-900">Registrar persona</h1>
       {fromEntrega && category !== "TEMPORAL" && (
@@ -325,11 +300,11 @@ export function RegistrarClient({
                     type="button"
                     onClick={() => setCuadrillaId(crew.id)}
                     className={`min-h-[60px] rounded-xl px-4 text-left text-base font-semibold ${
-                      cuadrillaId === crew.id ? "bg-finca-900 text-white" : "border border-finca-200 bg-white text-finca-900"
+                      chosenCrewId === crew.id ? "bg-finca-900 text-white" : "border border-finca-200 bg-white text-finca-900"
                     }`}
                   >
                     {crew.name}
-                    <span className={`mt-0.5 block text-sm font-normal ${cuadrillaId === crew.id ? "text-finca-100" : "text-finca-500"}`}>
+                    <span className={`mt-0.5 block text-sm font-normal ${chosenCrewId === crew.id ? "text-finca-100" : "text-finca-500"}`}>
                       {cuadrillaLabel(crew)}
                     </span>
                   </button>
@@ -348,11 +323,11 @@ export function RegistrarClient({
           )}
           <label className="text-sm font-medium text-finca-700">Nombres<input value={nombres} onChange={(event) => setNombres(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
           <label className="text-sm font-medium text-finca-700">Apellidos<input value={apellidos} onChange={(event) => setApellidos(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
-          <label className="text-sm font-medium text-finca-700">Fecha de nacimiento<input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
+          <label className="text-sm font-medium text-finca-700">Fecha de nacimiento<input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base text-finca-900" /></label>
           <label className="text-sm font-medium text-finca-700">CUI<input value={cui} onChange={(event) => setCui(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
-          {notice && <p className="text-sm text-finca-700">{notice}</p>}
-          <button type="button" disabled={saving} onClick={() => void saveNew()} className="rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white disabled:opacity-40">
-            Guardar y siguiente
+          {notice && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-base text-red-800">{notice}</p>}
+          <button type="button" disabled={saving} onClick={() => void saveNew()} className="min-h-[60px] rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white disabled:opacity-40">
+            {saving ? "Guardando…" : "Guardar y siguiente"}
           </button>
         </>
       ) : (
