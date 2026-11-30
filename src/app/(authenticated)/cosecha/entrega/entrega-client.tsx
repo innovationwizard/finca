@@ -68,7 +68,7 @@ export function EntregaClient({
   const [scores, setScores] = useState<number[]>([]);
   const [probe, setProbe] = useState<number[] | null>(null);
   const [loteId, setLoteId] = useState("");
-  const [loteQuery, setLoteQuery] = useState("");
+  const [loteQuery, _setLoteQuery] = useState("");
   const [libras, setLibras] = useState("");
   const [madurez, setMadurez] = useState<(typeof MADUREZ_VALUES)[number] | "">("");
   const [sacos, setSacos] = useState(0);
@@ -599,9 +599,10 @@ export function EntregaClient({
         <div className="flex flex-col gap-4">
           <label className="block text-base font-medium text-finca-800">
             Pante
-            {(lotes ?? []).length > 8 && (
+            {/* Buscar stays out of the pante control. The native dropdown is the list. */}
+            {/* {(lotes ?? []).length > 8 && (
               <input value={loteQuery} onChange={(event) => setLoteQuery(event.target.value)} placeholder="Buscar" className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 px-3 text-base" />
-            )}
+            )} */}
             <select value={loteId} onChange={(event) => setLoteId(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 text-base">
               <option value="">Elegir</option>
               {visibleLotes.map((lote) => (
