@@ -151,33 +151,39 @@ export async function syncEnrollment(
         },
       });
 
-      const document = await tx.workerDocument.create({
-        data: {
-          workerId: worker.id,
-          type: documentType,
-          cuiAsPrinted: person.cuiAsPrinted,
-          sourceFile: documentType === "DPI" ? data.dpiFrontPath ?? null : data.partidaPath ?? null,
-        },
-      });
-      if (documentType === "DPI") {
-        await tx.dpiDocument.create({
+      const hasDocument =
+        documentType === "DPI"
+          ? Boolean(data.dpiFrontPath || data.dpiBackPath)
+          : Boolean(data.partidaPath);
+      if (hasDocument) {
+        const document = await tx.workerDocument.create({
           data: {
-            documentId: document.id,
-            frontImageUrl: data.dpiFrontPath ?? null,
-            backImageUrl: data.dpiBackPath ?? null,
-            nombres: person.nombres,
-            apellidos: person.apellidos,
-            fechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+            workerId: worker.id,
+            type: documentType,
+            cuiAsPrinted: person.cuiAsPrinted,
+            sourceFile: documentType === "DPI" ? data.dpiFrontPath ?? null : data.partidaPath ?? null,
           },
         });
-      } else {
-        await tx.birthCertificateDocument.create({
-          data: {
-            documentId: document.id,
-            imageUrl: data.partidaPath ?? null,
-            inscritoFechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
-          },
-        });
+        if (documentType === "DPI") {
+          await tx.dpiDocument.create({
+            data: {
+              documentId: document.id,
+              frontImageUrl: data.dpiFrontPath ?? null,
+              backImageUrl: data.dpiBackPath ?? null,
+              nombres: person.nombres,
+              apellidos: person.apellidos,
+              fechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+            },
+          });
+        } else {
+          await tx.birthCertificateDocument.create({
+            data: {
+              documentId: document.id,
+              imageUrl: data.partidaPath ?? null,
+              inscritoFechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+            },
+          });
+        }
       }
 
       if (descriptors.length > 0) {

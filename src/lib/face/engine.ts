@@ -15,7 +15,7 @@ type FaceHit = {
 
 type HumanLike = {
   load: () => Promise<void>;
-  detect: (input: HTMLVideoElement | HTMLCanvasElement) => Promise<{ face: FaceHit[] }>;
+  detect: (input: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement) => Promise<{ face: FaceHit[] }>;
 };
 
 let humanPromise: Promise<HumanLike> | null = null;
@@ -182,9 +182,33 @@ export async function readFaceSample(video: HTMLVideoElement): Promise<FaceSampl
   }
 }
 
+export async function descriptorFromBlob(blob: Blob): Promise<number[] | null> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("No se pudo leer la foto"));
+      img.src = url;
+    });
+    const human = await getHuman();
+    const result = await human.detect(image);
+    const embedding = result.face?.[0]?.embedding;
+    if (!embedding || embedding.length !== FACE_DESCRIPTOR_LENGTH) return null;
+    return Array.from(embedding);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function stillFromVideo(video: HTMLVideoElement, maxEdge = 1280): Promise<Blob> {
-  const width = video.videoWidth || 640;
-  const height = video.videoHeight || 480;
+  if (!video.videoWidth || !video.videoHeight) {
+    throw new Error("La cámara aún no está lista. Espere un momento y vuelva a tomar la foto.");
+  }
+  const width = video.videoWidth;
+  const height = video.videoHeight;
   const scale = Math.min(1, maxEdge / Math.max(width, height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * scale));

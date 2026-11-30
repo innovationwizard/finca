@@ -26,6 +26,9 @@ export function LiveCamera({
           return;
         }
         if (video) {
+          video.muted = true;
+          video.setAttribute("playsinline", "true");
+          video.setAttribute("webkit-playsinline", "true");
           video.srcObject = stream;
           await video.play();
         }
