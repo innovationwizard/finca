@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { deriveFullName } from "@/lib/validators/worker";
 import { WORKER_CATEGORIES, type WorkerCategoryValue } from "@/lib/workers/category-label";
-import { FACE_DESCRIPTOR_LENGTH } from "./constants";
+import { FACE_DESCRIPTOR_LENGTH, FACE_GALLERY_CAP } from "./constants";
 import { splitCui } from "./cui";
 import { isFaceDescriptor } from "./face-match";
 import type { SyncItemResult } from "./sync-weighing";
@@ -23,6 +23,7 @@ export type EnrollmentPayload = {
   detectorScore?: number | null;
   descriptionScore?: number | null;
   captureTime?: string;
+  phone?: string | null;
 };
 
 function categoryOf(value: string | undefined): WorkerCategoryValue | null {
@@ -89,9 +90,9 @@ export async function syncEnrollment(
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.enrollmentCapture.findUnique({
         where: { clientId },
-        select: { id: true },
+        select: { id: true, workerId: true },
       });
-      if (existing) return { ok: true };
+      if (existing) return { ok: true, workerId: existing.workerId ?? undefined };
 
       if (cuadrillaId) {
         const crew = await tx.cuadrilla.findUnique({ where: { id: cuadrillaId }, select: { id: true } });
@@ -145,6 +146,7 @@ export async function syncEnrollment(
           category: chosenCategory,
           cuadrillaId,
           personPhotoPath: data.facePhotoPath ?? null,
+          phone: data.phone?.trim() || null,
           isActive: true,
         },
       });
@@ -187,6 +189,7 @@ export async function syncEnrollment(
             sourceClientId: clientId,
           })),
         });
+        await trimFaceGallery(tx, worker.id);
       }
 
       await tx.enrollmentCapture.create({
@@ -211,7 +214,7 @@ export async function syncEnrollment(
           workerId: worker.id,
         },
       });
-      return { ok: true };
+      return { ok: true, workerId: worker.id };
     });
   } catch (err) {
     if (isUniqueTarget(err, "client")) return { ok: true };
@@ -265,6 +268,7 @@ export async function syncFaceEnrollment(
           sourceClientId: clientId,
         })),
       });
+      await trimFaceGallery(tx, worker.id);
       if (!worker.personPhotoPath && data.facePhotoPath) {
         await tx.worker.update({
           where: { id: worker.id },
@@ -280,4 +284,15 @@ export async function syncFaceEnrollment(
     console.error(`Failed to sync face enrollment ${clientId}:`, err);
     return { ok: false, error: "No se pudo guardar el rostro", retry: true };
   }
+}
+
+async function trimFaceGallery(tx: Prisma.TransactionClient, workerId: string): Promise<void> {
+  const rows = await tx.faceDescriptor.findMany({
+    where: { workerId },
+    orderBy: { captureTime: "asc" },
+    select: { id: true },
+  });
+  if (rows.length <= FACE_GALLERY_CAP) return;
+  const extra = rows.slice(0, rows.length - FACE_GALLERY_CAP);
+  await tx.faceDescriptor.deleteMany({ where: { id: { in: extra.map((row) => row.id) } } });
 }

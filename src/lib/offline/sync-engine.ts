@@ -16,14 +16,21 @@ const TABLE_ORDER: OutboxTable[] = [
   "enrollments",
   "face_enrollments",
   "weighings",
+  "worker_phones",
+  "match_events",
   "activity_records",
   "coffee_intakes",
 ];
+
+export type SyncLink = { clientId: string; workerId: string };
+export type SyncCode = { clientId: string; code: string };
 
 export type SyncResult = {
   synced: number;
   failed: number;
   remaining: number;
+  links: SyncLink[];
+  codes: SyncCode[];
 };
 
 type Held = { clientId: string; error: string; retry: boolean };
@@ -31,16 +38,20 @@ type Held = { clientId: string; error: string; retry: boolean };
 type ServerSync = {
   syncedClientIds?: string[];
   held?: Held[];
+  links?: SyncLink[];
+  codes?: SyncCode[];
 };
 
 export async function flushOutbox(): Promise<SyncResult> {
   const pending = await offlineDb.outbox.where("attempts").below(MAX_RETRIES).toArray();
   if (pending.length === 0) {
-    return { synced: 0, failed: 0, remaining: await offlineDb.outbox.count() };
+    return { synced: 0, failed: 0, remaining: await offlineDb.outbox.count(), links: [], codes: [] };
   }
 
   let synced = 0;
   let failed = 0;
+  const links: SyncLink[] = [];
+  const codes: SyncCode[] = [];
   const grouped = groupBy(pending, (entry) => entry.table);
 
   for (const table of TABLE_ORDER) {
@@ -49,17 +60,21 @@ export async function flushOutbox(): Promise<SyncResult> {
     if (table === "enrollments" || table === "face_enrollments") {
       for (const entry of entries) {
         const outcome = await flushOneWithPhotos(table, entry);
-        if (outcome === "synced") synced++;
-        else if (outcome === "failed") failed++;
+        if (outcome.status === "synced") synced++;
+        else if (outcome.status === "failed") failed++;
+        links.push(...outcome.links);
+        codes.push(...outcome.codes);
       }
     } else {
       const outcome = await flushBatch(table, entries);
       synced += outcome.synced;
       failed += outcome.failed;
+      links.push(...outcome.links);
+      codes.push(...outcome.codes);
     }
   }
 
-  return { synced, failed, remaining: await offlineDb.outbox.count() };
+  return { synced, failed, remaining: await offlineDb.outbox.count(), links, codes };
 }
 
 export async function getPendingCount(): Promise<number> {
@@ -96,10 +111,16 @@ export async function addToOutbox(
   });
 }
 
+type FlushPiece = {
+  status: "synced" | "failed" | "held";
+  links: SyncLink[];
+  codes: SyncCode[];
+};
+
 async function flushOneWithPhotos(
   table: "enrollments" | "face_enrollments",
   entry: OutboxEntry,
-): Promise<"synced" | "failed" | "held"> {
+): Promise<FlushPiece> {
   try {
     const data = JSON.parse(entry.payload) as Record<string, unknown>;
     const paths = { ...((data.paths as Record<string, string> | undefined) ?? {}) };
@@ -119,12 +140,12 @@ async function flushOneWithPhotos(
       });
       if (!res.ok) {
         await markHeld(entry, "No se pudo subir una foto. Sigue en el teléfono.", true);
-        return "held";
+        return { status: "held", links: [], codes: [] };
       }
       const body = (await res.json()) as { path?: string };
       if (!body.path) {
         await markHeld(entry, "La foto no devolvió una ruta.", true);
-        return "held";
+        return { status: "held", links: [], codes: [] };
       }
       paths[blob.slot] = body.path;
     }
@@ -135,7 +156,7 @@ async function flushOneWithPhotos(
     return applyServerResult(table, [entry], await postSync(table, [{ clientId: entry.clientId, data: payload }]));
   } catch {
     await bump(entry);
-    return "failed";
+    return { status: "failed", links: [], codes: [] };
   }
 }
 
@@ -156,7 +177,7 @@ function photoPathsOntoPayload(
 async function flushBatch(
   table: OutboxTable,
   entries: OutboxEntry[],
-): Promise<{ synced: number; failed: number }> {
+): Promise<{ synced: number; failed: number; links: SyncLink[]; codes: SyncCode[] }> {
   try {
     const records = entries.map((entry) => ({
       clientId: entry.clientId,
@@ -164,12 +185,16 @@ async function flushBatch(
     }));
     const result = await postSync(table, records);
     const outcome = await applyServerResult(table, entries, result);
-    return outcome === "synced"
-      ? { synced: result.syncedClientIds?.length ?? 0, failed: 0 }
-      : { synced: result.syncedClientIds?.length ?? 0, failed: entries.length - (result.syncedClientIds?.length ?? 0) };
+    const synced = result.syncedClientIds?.length ?? 0;
+    return {
+      synced,
+      failed: outcome.status === "synced" ? 0 : entries.length - synced,
+      links: outcome.links,
+      codes: outcome.codes,
+    };
   } catch {
     for (const entry of entries) await bump(entry);
-    return { synced: 0, failed: entries.length };
+    return { synced: 0, failed: entries.length, links: [], codes: [] };
   }
 }
 
@@ -191,13 +216,15 @@ async function applyServerResult(
   table: OutboxTable,
   entries: OutboxEntry[],
   result: ServerSync & { ok: boolean },
-): Promise<"synced" | "failed" | "held"> {
+): Promise<FlushPiece> {
   if (!result.ok) {
     for (const entry of entries) await bump(entry);
-    return "failed";
+    return { status: "failed", links: [], codes: [] };
   }
   const syncedIds = new Set(result.syncedClientIds ?? []);
   const held = new Map((result.held ?? []).map((item) => [item.clientId, item]));
+  const linkByClient = new Map((result.links ?? []).map((item) => [item.clientId, item.workerId]));
+  const codeByClient = new Map((result.codes ?? []).map((item) => [item.clientId, item.code]));
   let anyHeld = false;
   await offlineDb.transaction(
     "rw",
@@ -208,22 +235,38 @@ async function applyServerResult(
       offlineDb.pendingBlobs,
       offlineDb.workers,
       offlineDb.faceDescriptors,
+      offlineDb.workerPhotos,
+      offlineDb.tickets,
+      offlineDb.matchEvents,
     ],
     async () => {
       for (const entry of entries) {
         if (syncedIds.has(entry.clientId)) {
           if (entry.id) await offlineDb.outbox.delete(entry.id);
           await offlineDb.pendingBlobs.where("clientId").equals(entry.clientId).delete();
+          const now = new Date().toISOString();
           if (table === "enrollments") {
             const localId = `local:${entry.clientId}`;
+            const serverId = linkByClient.get(entry.clientId);
+            if (serverId) {
+              const photo = await offlineDb.workerPhotos.get(localId);
+              if (photo) await offlineDb.workerPhotos.put({ workerId: serverId, blob: photo.blob });
+            }
             await offlineDb.workers.delete(localId);
             await offlineDb.faceDescriptors.where("workerId").equals(localId).delete();
           }
-          const now = new Date().toISOString();
           if (table === "activity_records") {
             await offlineDb.activityRecords.update(entry.clientId, { syncedAt: now });
           } else if (table === "coffee_intakes") {
             await offlineDb.coffeeIntakes.update(entry.clientId, { syncedAt: now });
+          } else if (table === "weighings") {
+            const code = codeByClient.get(entry.clientId);
+            await offlineDb.tickets.update(entry.clientId, {
+              synced: true,
+              ...(code ? { intakeCode: code } : {}),
+            });
+          } else if (table === "match_events") {
+            await offlineDb.matchEvents.where("clientId").equals(entry.clientId).modify({ syncedAt: now });
           }
           continue;
         }
@@ -248,7 +291,11 @@ async function applyServerResult(
       }
     },
   );
-  return anyHeld ? "held" : "synced";
+  return {
+    status: anyHeld ? "held" : "synced",
+    links: result.links ?? [],
+    codes: result.codes ?? [],
+  };
 }
 
 async function markHeld(entry: OutboxEntry, error: string, retry: boolean): Promise<void> {
@@ -324,6 +371,7 @@ type WorkerJson = {
   cui?: string;
   category?: string;
   cuadrillaId?: string | null;
+  phone?: string | null;
 };
 
 function toCachedWorker(worker: WorkerJson) {
@@ -334,6 +382,7 @@ function toCachedWorker(worker: WorkerJson) {
     cui: worker.cui ?? "",
     category: worker.category ?? "",
     cuadrillaId: worker.cuadrillaId ?? null,
+    phone: worker.phone ?? "",
   };
 }
 

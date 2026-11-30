@@ -30,6 +30,7 @@ export default async function IngresoCafePage() {
     },
     include: {
       lote: { select: { id: true, name: true } },
+      worker: { select: { fullName: true } },
     },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     take: 500,
@@ -74,6 +75,9 @@ export default async function IngresoCafePage() {
     rendimiento: i.rendimiento ? Number(i.rendimiento) : null,
     status: i.status,
     lote: i.lote,
+    workerName: i.worker?.fullName ?? null,
+    madurez: i.madurez,
+    sacos: i.sacos,
   }));
 
   // Resumen por Lote — aggregate by lote

@@ -518,6 +518,22 @@ model FaceDescriptor {
   @@map("face_descriptors")
 }
 
+// Append-only log of a phone's face decision. No image is stored.
+// decision is auto_locked, confirmed, rejected, or unknown (CHECK in SQL).
+model FaceMatchEvent {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  clientId    String   @unique @map("client_id")
+  deviceId    String   @map("device_id")
+  captureTime DateTime @map("capture_time")
+  workerId    String?  @map("worker_id")
+  scores      Float[]
+  decision    String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([captureTime])
+  @@map("face_match_events")
+}
+
 // Offline enrollment bundle once it has reached the server.
 // workerId stays null until the four manual fields are accepted, or until an
 // operator links a worker created in production. That UPDATE copies descriptor

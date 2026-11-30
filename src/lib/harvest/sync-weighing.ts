@@ -18,7 +18,7 @@ export type WeighingPayload = {
 };
 
 export type SyncItemResult =
-  | { ok: true }
+  | { ok: true; code?: string; workerId?: string }
   | { ok: false; error: string; retry: boolean };
 
 function isUniqueTarget(err: unknown, token: string): boolean {
@@ -172,7 +172,7 @@ export async function syncWeighing(clientId: string, data: WeighingPayload): Pro
           },
         });
 
-        return { ok: true };
+        return { ok: true, code };
       }, { timeout: 20_000 });
       if (result.ok) {
         try {

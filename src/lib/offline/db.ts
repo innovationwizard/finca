@@ -51,6 +51,7 @@ export interface CachedWorker {
   cui: string;
   category: string;
   cuadrillaId: string | null;
+  phone?: string;
 }
 
 export interface CachedCuadrilla {
@@ -117,7 +118,45 @@ export interface ModelFile {
 
 export interface HarvestMeta {
   key: string;
-  faceMatchMinSimilarity: number;
+  faceMatchMinSimilarity?: number;
+  deviceId?: string;
+  recentLoteIds?: string[];
+}
+
+export interface LocalTicket {
+  clientId: string;
+  number: number;
+  createdAt: string;
+  day: string;
+  workerId: string;
+  workerName: string;
+  cui: string;
+  photoBlob: Blob | null;
+  cuadrillaName: string;
+  loteId: string;
+  loteName: string;
+  madurez: string;
+  sacos: number;
+  libras: number;
+  unitPrice: number | null;
+  totalEarned: number | null;
+  phone: string | null;
+  intakeCode: string | null;
+  faceEnrollClientId: string | null;
+  synced: boolean;
+}
+
+export type MatchDecisionName = "auto_locked" | "confirmed" | "rejected" | "unknown";
+
+export interface LocalMatchEvent {
+  id?: number;
+  clientId: string;
+  deviceId: string;
+  captureTime: string;
+  workerId: string | null;
+  scores: number[];
+  decision: MatchDecisionName;
+  syncedAt: string | null;
 }
 
 export type OutboxTable =
@@ -125,7 +164,9 @@ export type OutboxTable =
   | "coffee_intakes"
   | "enrollments"
   | "face_enrollments"
-  | "weighings";
+  | "weighings"
+  | "worker_phones"
+  | "match_events";
 
 export interface OutboxEntry {
   id?: number;
@@ -152,6 +193,8 @@ class FincaOfflineDB extends Dexie {
   modelFiles!: EntityTable<ModelFile, "name">;
   harvestMeta!: EntityTable<HarvestMeta, "key">;
   cuadrillas!: EntityTable<CachedCuadrilla, "id">;
+  tickets!: EntityTable<LocalTicket, "clientId">;
+  matchEvents!: EntityTable<LocalMatchEvent, "id">;
 
   constructor() {
     super("finca-danilandia");
@@ -195,6 +238,24 @@ class FincaOfflineDB extends Dexie {
       modelFiles: "name",
       harvestMeta: "key",
       cuadrillas: "id, name, startDate",
+    });
+
+    this.version(4).stores({
+      activityRecords: "clientId, date, workerId, payPeriodId, syncedAt",
+      coffeeIntakes: "clientId, date, code, syncedAt",
+      workers: "id, fullName, cui, category",
+      activities: "id, name",
+      lotes: "id, slug",
+      payPeriods: "id, agriculturalYear",
+      outbox: "++id, table, clientId, createdAt",
+      faceDescriptors: "id, workerId, source",
+      pendingBlobs: "++id, clientId, slot",
+      workerPhotos: "workerId",
+      modelFiles: "name",
+      harvestMeta: "key",
+      cuadrillas: "id, name, startDate",
+      tickets: "clientId, day, createdAt",
+      matchEvents: "++id, clientId, captureTime",
     });
   }
 }

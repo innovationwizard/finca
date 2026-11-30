@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptStreak, humanSimilarity, nearestWorker } from "./face-match";
+import { acceptStreak, decideMatch, humanSimilarity, nearestWorker } from "./face-match";
 import { FACE_DESCRIPTOR_LENGTH } from "./constants";
 
 function vector(fill: number, at = 0, value = fill): number[] {
@@ -35,5 +35,34 @@ describe("face match", () => {
     expect(acceptStreak(["a", "b", "a"], 3)).toBeNull();
     expect(acceptStreak(["a", null, "a"], 3)).toBeNull();
     expect(acceptStreak(["a", "a"], 3)).toBeNull();
+  });
+
+  it("locks only when every frame is at the auto-lock bar", () => {
+    const high = [
+      { workerId: "a", similarity: 0.7 },
+      { workerId: "a", similarity: 0.8 },
+      { workerId: "a", similarity: 0.9 },
+    ];
+    expect(decideMatch(high, 0.5, 0.68).kind).toBe("lock");
+  });
+
+  it("asks when the streak is above 0.5 and below the auto-lock bar", () => {
+    const soft = [
+      { workerId: "a", similarity: 0.52 },
+      { workerId: "a", similarity: 0.61 },
+      { workerId: "a", similarity: 0.55 },
+    ];
+    const decision = decideMatch(soft, 0.5, 0.68);
+    expect(decision.kind).toBe("confirm");
+  });
+
+  it("does not lock a streak that falls under the candidate floor", () => {
+    const low = [
+      { workerId: "a", similarity: 0.4 },
+      { workerId: "a", similarity: 0.42 },
+      { workerId: "a", similarity: 0.41 },
+    ];
+    expect(decideMatch(low, 0.5, 0.68).kind).toBe("none");
+    expect(decideMatch([{ workerId: null, similarity: null }], 0.5, 0.68).kind).toBe("none");
   });
 });

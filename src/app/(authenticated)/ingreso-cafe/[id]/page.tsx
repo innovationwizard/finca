@@ -32,6 +32,7 @@ export default async function IntakeDetailPage({
     where: { id },
     include: {
       lote: { select: { id: true, name: true } },
+      worker: { select: { fullName: true } },
     },
   });
 
@@ -61,6 +62,9 @@ export default async function IntakeDetailPage({
     bultos: intake.bultos,
     pesoNetoQq: Number(intake.pesoNetoQq),
     pesoLibras: intake.pesoLibras,
+    madurez: intake.madurez,
+    sacos: intake.sacos,
+    workerName: intake.worker?.fullName ?? null,
     pesoPergaminoQq: intake.pesoPergaminoQq
       ? Number(intake.pesoPergaminoQq)
       : null,

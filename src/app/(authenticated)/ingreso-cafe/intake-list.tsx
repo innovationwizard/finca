@@ -26,6 +26,9 @@ type IntakeRecord = {
   rendimiento: number | null;
   status: string;
   lote: { id: string; name: string } | null;
+  workerName?: string | null;
+  madurez?: string | null;
+  sacos?: number | null;
 };
 
 type FilterState = {
@@ -86,7 +89,8 @@ export function IntakeList({ records }: { records: IntakeRecord[] }) {
         const matchCode = r.code.toLowerCase().includes(q);
         const matchLote = r.lote?.name.toLowerCase().includes(q);
         const matchSupplier = r.supplierName?.toLowerCase().includes(q);
-        if (!matchCode && !matchLote && !matchSupplier) return false;
+        const matchWorker = r.workerName?.toLowerCase().includes(q);
+        if (!matchCode && !matchLote && !matchSupplier && !matchWorker) return false;
       }
       if (filter.coffeeType && r.coffeeType !== filter.coffeeType) return false;
       if (filter.source && r.source !== filter.source) return false;
@@ -112,7 +116,7 @@ export function IntakeList({ records }: { records: IntakeRecord[] }) {
       <div className="mb-4 flex flex-wrap gap-3">
         <input
           type="text"
-          placeholder="Buscar código, lote o proveedor..."
+          placeholder="Buscar código, persona, lote o proveedor..."
           value={filter.search}
           onChange={(e) => setFilter({ ...filter, search: e.target.value })}
           className="w-full rounded-lg border border-finca-200 bg-white px-3 py-2 text-sm placeholder:text-finca-300 focus:border-earth-400 focus:outline-none focus:ring-1 focus:ring-earth-400 sm:w-64"
@@ -188,6 +192,7 @@ export function IntakeList({ records }: { records: IntakeRecord[] }) {
               <th className="px-4 py-3 font-medium text-finca-600">
                 Lote / Proveedor
               </th>
+              <th className="px-4 py-3 font-medium text-finca-600">Persona</th>
               <th className="px-4 py-3 font-medium text-finca-600">Estado</th>
             </tr>
           </thead>
@@ -228,6 +233,11 @@ export function IntakeList({ records }: { records: IntakeRecord[] }) {
                     ? r.lote?.name ?? "—"
                     : r.supplierName ?? "—"}
                 </td>
+                <td className="px-4 py-2.5 text-finca-700">
+                  {r.workerName ?? "—"}
+                  {r.madurez ? ` · ${r.madurez}` : ""}
+                  {r.sacos != null ? ` · ${r.sacos} sacos` : ""}
+                </td>
                 <td className="px-4 py-2.5">
                   <span
                     className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[r.status] ?? "bg-gray-100 text-gray-800"}`}
@@ -258,7 +268,7 @@ export function IntakeList({ records }: { records: IntakeRecord[] }) {
                 )}{" "}
                 qq
               </td>
-              <td colSpan={3} />
+              <td colSpan={4} />
             </tr>
           </tfoot>
         </table>

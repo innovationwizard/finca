@@ -68,3 +68,55 @@ export function acceptStreak(
   if (!first) return null;
   return tail.every((id) => id === first) ? first : null;
 }
+
+export type MatchFrame = {
+  workerId: string | null;
+  similarity: number | null;
+};
+
+export type MatchDecision =
+  | { kind: "none" }
+  | { kind: "confirm"; workerId: string; scores: number[] }
+  | { kind: "lock"; workerId: string; scores: number[] };
+
+/**
+ * Three usable frames of one person.
+ * Every score at or above `autoLock` locks.
+ * Every score at or above `candidateMin`, with at least one below `autoLock`, asks.
+ */
+export function decideMatch(
+  frames: MatchFrame[],
+  candidateMin: number,
+  autoLock: number,
+  needed = FACE_MATCH_CONSECUTIVE_FRAMES,
+): MatchDecision {
+  if (frames.length < needed) return { kind: "none" };
+  const tail = frames.slice(-needed);
+  const first = tail[0]?.workerId;
+  if (!first) return { kind: "none" };
+  if (!tail.every((frame) => frame.workerId === first)) return { kind: "none" };
+  const scores = tail.map((frame) => frame.similarity);
+  if (scores.some((score) => score == null || !Number.isFinite(score))) return { kind: "none" };
+  const nums = scores as number[];
+  if (nums.some((score) => score < candidateMin)) return { kind: "none" };
+  if (nums.every((score) => score >= autoLock)) {
+    return { kind: "lock", workerId: first, scores: nums };
+  }
+  return { kind: "confirm", workerId: first, scores: nums };
+}
+
+/** Best similarity even when it is under the candidate floor. */
+export function bestSimilarity(
+  probe: number[],
+  refs: DescriptorRef[],
+): { workerId: string; similarity: number } | null {
+  if (!isFaceDescriptor(probe)) return null;
+  let best: { workerId: string; similarity: number } | null = null;
+  for (const ref of refs) {
+    if (!isFaceDescriptor(ref.descriptor)) continue;
+    const similarity = humanSimilarity(probe, ref.descriptor);
+    if (similarity == null) continue;
+    if (!best || similarity > best.similarity) best = { workerId: ref.workerId, similarity };
+  }
+  return best;
+}

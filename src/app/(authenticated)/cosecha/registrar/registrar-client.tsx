@@ -1,41 +1,45 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { HarvestNav, canTypeCui } from "@/components/harvest/harvest-nav";
 import { LiveCamera } from "@/components/harvest/live-camera";
 import { OutboxNotice } from "@/components/harvest/outbox-notice";
-import { embeddingsFromVideo, stillFromVideo } from "@/lib/face/engine";
+import { stillFromVideo } from "@/lib/face/engine";
 import type { PhotoSlot } from "@/lib/harvest/constants";
 import { cuadrillaLabel } from "@/lib/harvest/cuadrilla-label";
 import { cuiMatchKey } from "@/lib/harvest/cui";
-import { queueEnrollment, queueFaceEnrollment } from "@/lib/harvest/queue";
+import { queueEnrollment } from "@/lib/harvest/queue";
 import { offlineDb } from "@/lib/offline/db";
-import { flushOutbox } from "@/lib/offline/sync-engine";
 import { WORKER_CATEGORIES, categoryLabel, type WorkerCategoryValue } from "@/lib/workers/category-label";
 
 type Mode = "nuevo" | "existente";
-type Shot = "face" | "dpiFront" | "dpiBack" | "partida";
+type Shot = "dpiFront" | "dpiBack" | "partida";
 
 const SHOTS: { id: Shot; label: string; slot: PhotoSlot }[] = [
-  { id: "face", label: "Rostro", slot: "face" },
   { id: "dpiFront", label: "DPI frente", slot: "dpiFront" },
   { id: "dpiBack", label: "DPI reverso", slot: "dpiBack" },
   { id: "partida", label: "Partida", slot: "partida" },
 ];
 
-export function RegistrarClient({ role, canLinkPending }: { role: string; canLinkPending: boolean }) {
+export function RegistrarClient({
+  role,
+  canLinkPending,
+  fromEntrega = false,
+}: {
+  role: string;
+  canLinkPending: boolean;
+  fromEntrega?: boolean;
+}) {
+  const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [mode, setMode] = useState<Mode>("nuevo");
-  const [shot, setShot] = useState<Shot>("face");
+  const [shot, setShot] = useState<Shot>("dpiFront");
   const [photos, setPhotos] = useState<Partial<Record<PhotoSlot, Blob>>>({});
   const [previews, setPreviews] = useState<Partial<Record<PhotoSlot, string>>>({});
-  const [descriptors, setDescriptors] = useState<number[][]>([]);
-  const [scores, setScores] = useState<{ detectorScore: number | null; descriptionScore: number | null }>({
-    detectorScore: null,
-    descriptionScore: null,
-  });
+  const descriptors: number[][] = [];
   const [category, setCategory] = useState<WorkerCategoryValue>("TEMPORAL");
   const [cuadrillaId, setCuadrillaId] = useState("");
   const [documentType, setDocumentType] = useState<"DPI" | "BIRTH_CERTIFICATE">("DPI");
@@ -73,14 +77,6 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
         if (current[slot]) URL.revokeObjectURL(current[slot]);
         return { ...current, [slot]: URL.createObjectURL(blob) };
       });
-      if (slot === "face") {
-        const frames = await embeddingsFromVideo(video, 3);
-        setDescriptors(frames.descriptors);
-        setScores({ detectorScore: frames.detectorScore, descriptionScore: frames.descriptionScore });
-        if (frames.descriptors.length === 0) {
-          setNotice("La foto se guardó. No se pudo calcular el rostro; podrá identificarse por CUI.");
-        }
-      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "No se pudo tomar la foto");
     } finally {
@@ -92,20 +88,18 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
     for (const url of Object.values(previews)) if (url) URL.revokeObjectURL(url);
     setPhotos({});
     setPreviews({});
-    setDescriptors([]);
-    setScores({ detectorScore: null, descriptionScore: null });
     setCuadrillaId("");
     setNombres("");
     setApellidos("");
     setFechaNacimiento("");
     setCui("");
-    setShot("face");
+    setShot("dpiFront");
     setCategory("TEMPORAL");
     setDocumentType("DPI");
   }
 
   async function saveNew() {
-    const required: PhotoSlot[] = documentType === "DPI" ? ["face", "dpiFront", "dpiBack"] : ["face", "partida"];
+    const required: PhotoSlot[] = documentType === "DPI" ? ["dpiFront", "dpiBack"] : ["partida"];
     if (category === "TEMPORAL" && !cuadrillaId) {
       setNotice("La cuadrilla es obligatoria para un temporal");
       return;
@@ -114,9 +108,43 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
       setNotice("Faltan fotos");
       return;
     }
+    const complete = Boolean(nombres.trim() && apellidos.trim() && fechaNacimiento && cui.trim());
+    if (!complete) {
+      setSaving(true);
+      try {
+        await queueEnrollment({
+          chosenCategory: category,
+          cuadrillaId: cuadrillaId || null,
+          documentType,
+          nombres,
+          apellidos,
+          fechaNacimiento,
+          cui,
+          descriptors,
+          detectorScore: null,
+          descriptionScore: null,
+          photos,
+        });
+        resetNew();
+        setNotice("Guardado en el teléfono. Faltan datos: quedará pendiente.");
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : "No se pudo guardar en el teléfono");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+    const key = cuiMatchKey(cui);
+    const existing = (workers ?? []).find((person) => person.cui === key);
+    if (existing) {
+      const known = await offlineDb.faceDescriptors.where("workerId").equals(existing.id).count();
+      router.push((known > 0 ? `/cosecha/entrega?persona=${existing.id}` : `/cosecha/entrega?persona=${existing.id}&burst=1`) as never);
+      setSaving(false);
+      return;
+    }
     setSaving(true);
     try {
-      await queueEnrollment({
+      const clientId = await queueEnrollment({
         chosenCategory: category,
         cuadrillaId: cuadrillaId || null,
         documentType,
@@ -125,14 +153,11 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
         fechaNacimiento,
         cui,
         descriptors,
-        detectorScore: scores.detectorScore,
-        descriptionScore: scores.descriptionScore,
+        detectorScore: null,
+        descriptionScore: null,
         photos,
       });
-      const complete = nombres.trim() && apellidos.trim() && fechaNacimiento && cui.trim();
-      resetNew();
-      setNotice(complete ? "Guardado en el teléfono" : "Guardado en el teléfono. Faltan datos: quedará pendiente.");
-      if (navigator.onLine) void flushOutbox();
+      router.push(`/cosecha/entrega?enroll=${clientId}&burst=1` as never);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "No se pudo guardar en el teléfono");
     } finally {
@@ -140,28 +165,12 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
     }
   }
 
-  async function saveExisting() {
-    if (!existingId || descriptors.length === 0 || !photos.face) {
-      setNotice("Elija la persona, tome el rostro y espere el descriptor");
+  function saveExisting() {
+    if (!existingId) {
+      setNotice("Elija la persona");
       return;
     }
-    setSaving(true);
-    try {
-      await queueFaceEnrollment({
-        workerId: existingId,
-        descriptors,
-        photo: photos.face,
-      });
-      setExistingId(null);
-      setDescriptors([]);
-      setPhotos({});
-      setNotice("Rostro guardado en el teléfono");
-      if (navigator.onLine) void flushOutbox();
-    } catch {
-      setNotice("No se pudo guardar en el teléfono");
-    } finally {
-      setSaving(false);
-    }
+    router.push(`/cosecha/entrega?persona=${existingId}&burst=1` as never);
   }
 
   async function pickByCui() {
@@ -185,24 +194,27 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
     <div className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-4">
       <HarvestNav role={role} />
       <h1 className="text-2xl font-semibold text-finca-900">Registrar persona</h1>
+      {fromEntrega && <p className="text-sm text-finca-500">El rostro se toma en la báscula, al volver a Entrega.</p>}
       <div className="flex gap-2">
         <button type="button" onClick={() => setMode("nuevo")} className={`rounded-full px-3 py-1.5 text-sm ${mode === "nuevo" ? "bg-earth-600 text-white" : "bg-finca-100"}`}>Nueva persona</button>
         <button type="button" onClick={() => setMode("existente")} className={`rounded-full px-3 py-1.5 text-sm ${mode === "existente" ? "bg-earth-600 text-white" : "bg-finca-100"}`}>Rostro existente</button>
       </div>
       <OutboxNotice tables={["enrollments", "face_enrollments"]} />
-      <LiveCamera facingMode={shot === "face" ? "user" : "environment"} videoRef={videoRef} />
+      {mode === "nuevo" && <LiveCamera facingMode="environment" videoRef={videoRef} />}
       {mode === "nuevo" && (
         <div className="flex flex-wrap gap-2">
-          {SHOTS.filter((item) => item.id === "face" || (documentType === "DPI" ? item.id !== "partida" : item.id === "partida")).map((item) => (
+          {SHOTS.filter((item) => (documentType === "DPI" ? item.id !== "partida" : item.id === "partida")).map((item) => (
             <button key={item.id} type="button" onClick={() => setShot(item.id)} className={`rounded-full px-3 py-1.5 text-sm ${shot === item.id ? "bg-finca-900 text-white" : "bg-finca-100"}`}>
               {item.label}{previews[item.slot] ? " ✓" : ""}
             </button>
           ))}
         </div>
       )}
-      <button type="button" disabled={busy} onClick={() => void takePhoto()} className="rounded-lg bg-finca-800 px-4 py-3 text-sm font-medium text-white disabled:opacity-40">
-        {busy ? "Tomando…" : "Usar esta foto"}
-      </button>
+      {mode === "nuevo" && (
+        <button type="button" disabled={busy} onClick={() => void takePhoto()} className="min-h-[60px] rounded-lg bg-finca-800 px-4 py-3 text-base font-medium text-white disabled:opacity-40">
+          {busy ? "Tomando…" : "Usar esta foto"}
+        </button>
+      )}
       {mode === "nuevo" ? (
         <>
           <label className="text-sm font-medium text-finca-700">
@@ -261,8 +273,8 @@ export function RegistrarClient({ role, canLinkPending }: { role: string; canLin
             </div>
           )}
           {notice && <p className="text-sm text-finca-700">{notice}</p>}
-          <button type="button" disabled={saving} onClick={() => void saveExisting()} className="rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white disabled:opacity-40">
-            Guardar rostro
+          <button type="button" onClick={saveExisting} className="min-h-[60px] rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white">
+            Tomar rostro en la báscula
           </button>
         </>
       )}

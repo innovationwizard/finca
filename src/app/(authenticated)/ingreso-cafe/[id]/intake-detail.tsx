@@ -42,6 +42,9 @@ type IntakeData = {
   bultos: number | null;
   pesoNetoQq: number;
   pesoLibras?: number | null;
+  madurez?: string | null;
+  sacos?: number | null;
+  workerName?: string | null;
   pesoPergaminoQq: number | null;
   rendimiento: number | null;
   status: string;
@@ -787,6 +790,34 @@ export function IntakeDetail({
                 </dd>
               </div>
             </div>
+
+            {intake.workerName && (
+              <div className="flex items-start gap-3">
+                <Coffee className="mt-0.5 h-4 w-4 text-finca-400" />
+                <div>
+                  <dt className="text-xs text-finca-400">Persona</dt>
+                  <dd className="text-sm font-medium text-finca-900">{intake.workerName}</dd>
+                </div>
+              </div>
+            )}
+            {intake.madurez && (
+              <div className="flex items-start gap-3">
+                <Coffee className="mt-0.5 h-4 w-4 text-finca-400" />
+                <div>
+                  <dt className="text-xs text-finca-400">Madurez</dt>
+                  <dd className="text-sm font-medium text-finca-900">{intake.madurez}</dd>
+                </div>
+              </div>
+            )}
+            {intake.sacos != null && (
+              <div className="flex items-start gap-3">
+                <Package className="mt-0.5 h-4 w-4 text-finca-400" />
+                <div>
+                  <dt className="text-xs text-finca-400">Sacos</dt>
+                  <dd className="text-sm font-medium text-finca-900">{intake.sacos}</dd>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-start gap-3">
               <Scale className="mt-0.5 h-4 w-4 text-finca-400" />

@@ -18,6 +18,7 @@ export type NewEnrollmentInput = {
   detectorScore: number | null;
   descriptionScore: number | null;
   photos: Partial<Record<PhotoSlot, Blob>>;
+  phone?: string | null;
 };
 
 export async function queueEnrollment(input: NewEnrollmentInput): Promise<string> {
@@ -72,6 +73,7 @@ export async function queueEnrollment(input: NewEnrollmentInput): Promise<string
         detectorScore: input.detectorScore,
         descriptionScore: input.descriptionScore,
         captureTime,
+        phone: input.phone ?? null,
       });
     },
   );
@@ -111,6 +113,80 @@ export async function queueFaceEnrollment(input: {
     },
   );
   return clientId;
+}
+
+export async function attachBurstToEnrollment(
+  clientId: string,
+  descriptors: number[][],
+  face: Blob,
+): Promise<void> {
+  const localId = `local:${clientId}`;
+  const captureTime = new Date().toISOString();
+  const kept = descriptors.filter(isFaceDescriptor);
+  if (kept.length === 0) throw new Error("No se pudo leer el rostro");
+  await offlineDb.transaction(
+    "rw",
+    [offlineDb.pendingBlobs, offlineDb.faceDescriptors, offlineDb.workerPhotos, offlineDb.outbox],
+    async () => {
+      const existingBlobs = await offlineDb.pendingBlobs.where("clientId").equals(clientId).toArray();
+      for (const blob of existingBlobs) {
+        if (blob.slot === "face" && blob.id) await offlineDb.pendingBlobs.delete(blob.id);
+      }
+      await offlineDb.pendingBlobs.add({ clientId, slot: "face", blob: face });
+      await offlineDb.workerPhotos.put({ workerId: localId, blob: face });
+      const old = await offlineDb.faceDescriptors.where("workerId").equals(localId).toArray();
+      for (const row of old) await offlineDb.faceDescriptors.delete(row.id);
+      for (const [index, descriptor] of kept.entries()) {
+        await offlineDb.faceDescriptors.put({
+          id: `${clientId}:${index}`,
+          workerId: localId,
+          descriptor,
+          captureTime,
+          source: "local",
+        });
+      }
+      const row = await offlineDb.outbox
+        .filter((entry) => entry.table === "enrollments" && entry.clientId === clientId)
+        .first();
+      if (!row?.id) throw new Error("La persona no está en el teléfono");
+      const data = JSON.parse(row.payload) as Record<string, unknown>;
+      data.descriptors = kept;
+      await offlineDb.outbox.update(row.id, { payload: JSON.stringify(data) });
+    },
+  );
+}
+
+export async function queuePersonPhone(workerId: string, phone: string): Promise<void> {
+  if (workerId.startsWith("local:")) {
+    const clientId = workerId.slice("local:".length);
+    const row = await offlineDb.outbox
+      .filter((entry) => entry.table === "enrollments" && entry.clientId === clientId)
+      .first();
+    if (!row?.id) return;
+    const data = JSON.parse(row.payload) as Record<string, unknown>;
+    data.phone = phone;
+    await offlineDb.outbox.update(row.id, { payload: JSON.stringify(data) });
+    return;
+  }
+  await addToOutbox("worker_phones", uuidv7(), { workerId, phone });
+}
+
+export async function dropOutboxClient(table: "weighings" | "face_enrollments", clientId: string): Promise<void> {
+  const rows = await offlineDb.outbox.filter((entry) => entry.table === table && entry.clientId === clientId).toArray();
+  for (const row of rows) {
+    if (row.id) await offlineDb.outbox.delete(row.id);
+  }
+  const blobs = await offlineDb.pendingBlobs.where("clientId").equals(clientId).toArray();
+  for (const blob of blobs) {
+    if (blob.id) await offlineDb.pendingBlobs.delete(blob.id);
+  }
+  if (table === "face_enrollments") {
+    const faces = await offlineDb.faceDescriptors.toArray();
+    for (const face of faces) {
+      if (face.id.startsWith(`${clientId}:`)) await offlineDb.faceDescriptors.delete(face.id);
+    }
+  }
+  if (table === "weighings") await offlineDb.tickets.delete(clientId);
 }
 
 export async function queueWeighing(input: {

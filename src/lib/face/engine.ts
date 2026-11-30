@@ -1,10 +1,16 @@
 import { FACE_DESCRIPTOR_LENGTH } from "@/lib/harvest/constants";
 import { cacheModelFiles, installModelFetchFallback } from "@/lib/offline/sync-engine";
 
+type Point = number[];
+
 type FaceHit = {
   embedding?: number[];
   score?: number;
   boxScore?: number;
+  box?: number[];
+  boxRaw?: number[];
+  rotation?: { angle?: { yaw?: number; pitch?: number; roll?: number } };
+  annotations?: Record<string, Point[]>;
 };
 
 type HumanLike = {
@@ -88,6 +94,92 @@ export async function embeddingsFromVideo(
     if (i < frames - 1) await new Promise((resolve) => setTimeout(resolve, 150));
   }
   return { descriptors, detectorScore, descriptionScore };
+}
+
+export type FaceSample = {
+  descriptor: number[] | null;
+  boxScore: number | null;
+  yaw: number | null;
+  pitch: number | null;
+  faceHeightRatio: number | null;
+  luminance: number | null;
+  eyesOpen: boolean | null;
+  faceCount: number;
+};
+
+function eyeOpen(upper?: Point[], lower?: Point[]): boolean | null {
+  if (!upper?.length || !lower?.length) return null;
+  const mid = (pts: Point[]) => pts[Math.floor(pts.length / 2)];
+  const top = mid(upper);
+  const bottom = mid(lower);
+  const left = upper[0];
+  const right = upper[upper.length - 1];
+  if (!top || !bottom || !left || !right) return null;
+  const vertical = Math.hypot((top[0] ?? 0) - (bottom[0] ?? 0), (top[1] ?? 0) - (bottom[1] ?? 0));
+  const horizontal = Math.hypot((left[0] ?? 0) - (right[0] ?? 0), (left[1] ?? 0) - (right[1] ?? 0));
+  if (horizontal < 1) return null;
+  return vertical / horizontal > 0.18;
+}
+
+function luminanceOf(video: HTMLVideoElement, box: number[]): number | null {
+  const [x, y, w, h] = box;
+  if (!w || !h) return null;
+  const canvas = document.createElement("canvas");
+  const size = 16;
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(video, x, y, w, h, 0, 0, size, size);
+  const pixels = ctx.getImageData(0, 0, size, size).data;
+  let sum = 0;
+  const count = pixels.length / 4;
+  for (let i = 0; i < pixels.length; i += 4) {
+    sum += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+  }
+  return count ? sum / count : null;
+}
+
+export async function readFaceSample(video: HTMLVideoElement): Promise<FaceSample> {
+  const empty: FaceSample = {
+    descriptor: null,
+    boxScore: null,
+    yaw: null,
+    pitch: null,
+    faceHeightRatio: null,
+    luminance: null,
+    eyesOpen: null,
+    faceCount: 0,
+  };
+  try {
+    const human = await getHuman();
+    const result = await human.detect(video);
+    const faces = result.face ?? [];
+    const face = faces[0];
+    if (!face) return { ...empty, faceCount: faces.length };
+    const box = face.box;
+    const raw = face.boxRaw;
+    const height = video.videoHeight || 0;
+    const ratio = raw && raw.length >= 4 ? raw[3] : box && height > 0 ? box[3] / height : null;
+    const left = eyeOpen(face.annotations?.leftEyeUpper0, face.annotations?.leftEyeLower0);
+    const right = eyeOpen(face.annotations?.rightEyeUpper0, face.annotations?.rightEyeLower0);
+    let eyesOpen: boolean | null = null;
+    if (left === false || right === false) eyesOpen = false;
+    else if (left === true || right === true) eyesOpen = true;
+    const embedding = face.embedding;
+    return {
+      descriptor: embedding && embedding.length === FACE_DESCRIPTOR_LENGTH ? Array.from(embedding) : null,
+      boxScore: typeof face.boxScore === "number" ? face.boxScore : null,
+      yaw: face.rotation?.angle?.yaw ?? null,
+      pitch: face.rotation?.angle?.pitch ?? null,
+      faceHeightRatio: ratio,
+      luminance: box && box.length >= 4 ? luminanceOf(video, box) : null,
+      eyesOpen,
+      faceCount: faces.length,
+    };
+  } catch {
+    return empty;
+  }
 }
 
 export async function stillFromVideo(video: HTMLVideoElement, maxEdge = 1280): Promise<Blob> {
