@@ -260,14 +260,14 @@ export function RegistrarClient({
       {mode === "nuevo" && category === "TEMPORAL" && (
         <>
           <p className="text-base font-medium text-finca-800">Foto de la persona</p>
-          <LiveCamera facingMode="user" videoRef={videoRef} />
+          <LiveCamera facingMode="environment" videoRef={videoRef} />
           <label className={`flex min-h-[60px] items-center justify-center rounded-lg bg-finca-900 px-4 py-3 text-base font-semibold text-white ${busy ? "opacity-40" : ""}`}>
             {busy ? "Guardando…" : "Tomar foto de la persona"}
             <input
               ref={fileRef}
               type="file"
               accept="image/*"
-              capture="user"
+              capture="environment"
               disabled={busy}
               className="sr-only"
               onChange={(event) => void takePhotoFile(event.target.files?.[0])}

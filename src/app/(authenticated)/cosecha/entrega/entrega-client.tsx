@@ -520,7 +520,7 @@ export function EntregaClient({
 
       {(stage === "camera" || stage === "burst") && (
         <div className="relative">
-          <LiveCamera facingMode="user" videoRef={videoRef} />
+          <LiveCamera facingMode="environment" videoRef={videoRef} />
           {stage === "burst" && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="h-56 w-40 rounded-full border-4 border-white" />
