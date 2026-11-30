@@ -628,6 +628,10 @@ export function EntregaClient({
             Libras
             <input inputMode="decimal" value={libras} onChange={(event) => setLibras(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 px-3 text-2xl" />
           </label>
+          <button type="button" disabled={!person || saving} onClick={() => void save()} className="min-h-[60px] w-full rounded-xl bg-finca-900 text-lg font-semibold text-white disabled:opacity-40">
+            {saving ? "Guardando…" : "Guardar"}
+          </button>
+          <div className="h-[50vh] shrink-0" aria-hidden="true" />
         </div>
       )}
 
@@ -653,11 +657,6 @@ export function EntregaClient({
         </div>
       )}
       {notice && <p className="text-base text-finca-800">{notice}</p>}
-      {stage === "locked" && (
-        <button type="button" disabled={!person || saving} onClick={() => void save()} className="fixed inset-x-0 bottom-0 z-10 mx-auto min-h-[64px] w-full max-w-lg bg-finca-900 text-lg font-semibold text-white disabled:opacity-40">
-          Guardar
-        </button>
-      )}
     </div>
   );
 }

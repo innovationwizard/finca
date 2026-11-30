@@ -16,6 +16,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { MessageSquareWarning, X } from "lucide-react";
 import { FEEDBACK_COPY } from "@/lib/feedback/copy";
 import {
@@ -44,6 +45,7 @@ const EMPTY_DRAFT = {
 const AUTO_CLOSE_MS = 1800;
 
 export function BugReportWidget() {
+  const pathname = usePathname();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { isOnline } = useSyncStatus();
 
@@ -179,6 +181,10 @@ export function BugReportWidget() {
       />
     </label>
   );
+
+  const hideOnFieldCapture =
+    pathname.startsWith("/cosecha/entrega") || pathname.startsWith("/cosecha/registrar");
+  if (hideOnFieldCapture) return null;
 
   return (
     <>
