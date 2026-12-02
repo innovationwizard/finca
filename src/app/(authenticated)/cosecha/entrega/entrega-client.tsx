@@ -23,11 +23,9 @@ import {
   attachBurstToEnrollment,
   dropOutboxClient,
   queueFaceEnrollment,
-  queuePersonPhone,
   queueWeighing,
 } from "@/lib/harvest/queue";
-import { receiptPng } from "@/lib/harvest/receipt-image";
-import { guatemalaWhatsAppNumber, harvestPrice, previewPay, receiptText } from "@/lib/harvest/ticket";
+import { harvestPrice, previewPay } from "@/lib/harvest/ticket";
 import { guatemalaTodayISO } from "@/lib/harvest/dates";
 import { round2 } from "@/lib/harvest/weight";
 import { categoryLabel } from "@/lib/workers/category-label";
@@ -75,7 +73,6 @@ export function EntregaClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [ticket, setTicket] = useState<LocalTicket | null>(null);
-  const [phoneDraft, setPhoneDraft] = useState("");
   const [askNext, setAskNext] = useState(false);
   const [menu, setMenu] = useState(false);
   const [burstText, setBurstText] = useState("Mire al teléfono");
@@ -360,7 +357,6 @@ export function EntregaClient({
         recentLoteIds: [loteId, ...previous.filter((id) => id !== loteId)].slice(0, 5),
       });
       setTicket(row);
-      setPhoneDraft(person.phone || "");
       setStage("receipt");
       setNotice(null);
       if (navigator.onLine) void flushOutbox();
@@ -389,61 +385,8 @@ export function EntregaClient({
     setStage("camera");
   }
 
-  async function shareTicket(row: LocalTicket) {
-    const number = guatemalaWhatsAppNumber(phoneDraft || row.phone || "");
-    const text = receiptText({
-      name: row.workerName,
-      pante: row.loteName,
-      madurez: row.madurez,
-      sacos: row.sacos,
-      libras: row.libras,
-      pay: row.totalEarned,
-      number: row.number,
-    });
-    const photoUrl = row.photoBlob ? URL.createObjectURL(row.photoBlob) : null;
-    try {
-      const png = await receiptPng({
-        photoUrl,
-        name: row.workerName,
-        cui: row.cui,
-        pante: row.loteName,
-        madurez: row.madurez,
-        sacos: row.sacos,
-        libras: row.libras,
-        pay: row.totalEarned,
-        number: row.number,
-        when: new Date(row.createdAt).toLocaleString("es-GT"),
-        link: `${window.location.origin}/cosecha/recibo/${row.clientId}`,
-      });
-      const file = new File([png], `recibo-${row.number}.png`, { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], text });
-        return;
-      }
-    } catch {
-      // Fall through to the text message.
-    } finally {
-      if (photoUrl) URL.revokeObjectURL(photoUrl);
-    }
-    if (!number) {
-      setNotice("Escriba el teléfono");
-      return;
-    }
-    window.open(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-  }
-
-  async function savePhone(row: LocalTicket) {
-    const number = guatemalaWhatsAppNumber(phoneDraft);
-    if (!number) {
-      setNotice("Escriba el teléfono");
-      return;
-    }
-    await queuePersonPhone(row.workerId, number);
-    await offlineDb.tickets.update(row.clientId, { phone: number });
-    setTicket({ ...row, phone: number });
-    setNotice(null);
-    if (navigator.onLine) void flushOutbox();
-  }
+  // WhatsApp on the receipt is parked until the caporal knows the save itself.
+  // Restore shareTicket, savePhone, and the receipt controls together.
 
   async function clearForm() {
     const pending = pendingProbe.current;
@@ -502,7 +445,6 @@ export function EntregaClient({
               className="min-h-[60px] shrink-0 rounded-full bg-finca-100 px-4 text-sm font-medium text-finca-800"
               onClick={() => {
                 setTicket(row);
-                setPhoneDraft(row.phone || "");
                 setStage("receipt");
               }}
             >
@@ -639,11 +581,7 @@ export function EntregaClient({
       {stage === "receipt" && ticket && (
         <ReceiptCard
           ticket={ticket}
-          phone={phoneDraft}
           hold={holdForTicket ?? null}
-          onPhone={setPhoneDraft}
-          onSavePhone={() => void savePhone(ticket)}
-          onWhatsApp={() => void shareTicket(ticket)}
           onReject={() => void rejectTicket()}
           onNext={() => setAskNext(true)}
         />
@@ -664,20 +602,12 @@ export function EntregaClient({
 
 function ReceiptCard({
   ticket,
-  phone,
   hold,
-  onPhone,
-  onSavePhone,
-  onWhatsApp,
   onReject,
   onNext,
 }: {
   ticket: LocalTicket;
-  phone: string;
   hold: string | null;
-  onPhone: (value: string) => void;
-  onSavePhone: () => void;
-  onWhatsApp: () => void;
   onReject: () => void;
   onNext: () => void;
 }) {
@@ -706,12 +636,14 @@ function ReceiptCard({
         <div>{new Date(ticket.createdAt).toLocaleTimeString("es-GT", { hour: "2-digit", minute: "2-digit" })}</div>
       </dl>
       {hold && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{hold}</p>}
+      {/* WhatsApp stays off the receipt until the save itself is familiar.
       <label className="mt-4 block text-base font-medium text-finca-800">
         WhatsApp
         <input inputMode="numeric" value={phone} onChange={(event) => onPhone(event.target.value)} onBlur={onSavePhone} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 px-3 text-lg" />
       </label>
+      */}
       <div className="mt-4 grid gap-3">
-        <button type="button" className="min-h-[60px] rounded-xl bg-emerald-700 text-lg font-semibold text-white" onClick={onWhatsApp}>WhatsApp</button>
+        {/* <button type="button" className="min-h-[60px] rounded-xl bg-emerald-700 text-lg font-semibold text-white" onClick={onWhatsApp}>WhatsApp</button> */}
         <button type="button" className="min-h-[60px] rounded-xl bg-finca-900 text-lg font-semibold text-white" onClick={onNext}>Siguiente</button>
         <button type="button" className="min-h-[60px] rounded-xl bg-finca-100 text-base font-medium text-finca-800" onClick={onReject}>Esta no es la persona</button>
       </div>
