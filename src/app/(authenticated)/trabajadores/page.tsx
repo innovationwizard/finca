@@ -2,14 +2,16 @@
 // src/app/(authenticated)/trabajadores/page.tsx — Worker directory
 // =============================================================================
 
+import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireRole, READ_ALL_ROLES } from "@/lib/auth/guards";
+import { requireRole, READ_ALL_ROLES, WORKER_DIRECTORY_CREATE_ROLES } from "@/lib/auth/guards";
 import { WorkersList } from "./workers-list";
 
 export const metadata = { title: "Trabajadores" };
 
 export default async function TrabajadoresPage() {
-  await requireRole(...READ_ALL_ROLES);
+  const user = await requireRole(...READ_ALL_ROLES);
+  const canCreate = WORKER_DIRECTORY_CREATE_ROLES.includes(user.role);
 
   const workers = await prisma.worker.findMany({
     select: {
@@ -42,6 +44,14 @@ export default async function TrabajadoresPage() {
             {workers.length} total
           </p>
         </div>
+        {canCreate && (
+          <Link
+            href={"/trabajadores/nuevo" as never}
+            className="inline-flex items-center justify-center rounded-lg bg-finca-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-finca-800 touch-target"
+          >
+            + Nuevo Trabajador
+          </Link>
+        )}
       </div>
 
       {/* Worker list */}

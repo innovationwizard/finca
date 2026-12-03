@@ -81,6 +81,27 @@ export const READ_ALL_ROLES: UserRole[] = ["MASTER", "ADMIN", "MANAGER", "CEO", 
 export const WRITE_ROLES: UserRole[] = ["MASTER", "ADMIN", "FIELD"];
 
 /**
+ * Trabajadores profile edits: name, DPI, NIT, bank account, phone, category,
+ * cuadrilla, dates, minor, and active. Separate from SETTINGS_ROLES so this
+ * does not also grant payroll authorization, prices, holidays, or the séptimo
+ * amount.
+ */
+export const WORKER_EDIT_ROLES: UserRole[] = ["MASTER", "ADMIN", "MANAGER"];
+
+/**
+ * Creating a worker from the Trabajadores form. FIELD already had this through
+ * WRITE_ROLES. MANAGER is named here so directory create does not widen
+ * WRITE_ROLES across the rest of the app.
+ */
+export const WORKER_CREATE_ROLES: UserRole[] = ["MASTER", "ADMIN", "FIELD", "MANAGER"];
+
+/**
+ * “+ Nuevo Trabajador” on the directory. Master, Admin, and Manager (Manuel).
+ * Caporales stay on Registrar persona and do not get this link.
+ */
+export const WORKER_DIRECTORY_CREATE_ROLES: UserRole[] = ["MASTER", "ADMIN", "MANAGER"];
+
+/**
  * Harvest enrollment and weighing. MANAGER prepares payroll and is not in
  * WRITE_ROLES, so this list names the four roles from the pilot instead of
  * widening WRITE_ROLES.
@@ -143,8 +164,9 @@ export const PAYROLL_REVIEW_ROLES: UserRole[] = ["MASTER", "ADMIN", "CFO", "MANA
  * stopped him at every period boundary waiting for an admin.
  *
  * Deliberately NOT SETTINGS_ROLES: that also gates "Autorizar pago" (closing the
- * period → the bank file), worker records, prices, holidays and séptimo amount.
- * Manuel must never gain those — he prepares payroll, he does not authorize it.
+ * period → the bank file), prices, holidays and séptimo amount. Worker directory
+ * writes are WORKER_EDIT_ROLES and WORKER_CREATE_ROLES. Manuel prepares payroll;
+ * he does not authorize it.
  * Creating a period stays on SETTINGS_ROLES too; this is date editing only.
  *
  * Note this DOES let MANAGER change a payout: extending across a Saturday moves

@@ -3,7 +3,7 @@
 // =============================================================================
 
 import { prisma } from "@/lib/prisma";
-import { requireRole, READ_ALL_ROLES, SETTINGS_ROLES } from "@/lib/auth/guards";
+import { requireRole, READ_ALL_ROLES, WORKER_EDIT_ROLES } from "@/lib/auth/guards";
 import { periodCosecha } from "@/lib/payroll/period-cosecha";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -119,7 +119,7 @@ export default async function WorkerDetailPage({ params }: PageProps) {
     })),
   };
 
-  const canEdit = SETTINGS_ROLES.includes(user.role);
+  const canEdit = WORKER_EDIT_ROLES.includes(user.role);
   const cuadrillas = canEdit
     ? (await prisma.cuadrilla.findMany({ orderBy: [{ name: "asc" }, { startDate: "asc" }] })).map((row) => ({
         id: row.id,

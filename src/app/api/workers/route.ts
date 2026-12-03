@@ -4,7 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { apiRequireRole, REFERENCE_READ_ROLES, WRITE_ROLES } from "@/lib/auth/guards";
+import { apiRequireRole, REFERENCE_READ_ROLES, WORKER_CREATE_ROLES } from "@/lib/auth/guards";
 import { workerCreateSchema, deriveFullName } from "@/lib/validators/worker";
 
 export async function GET(request: NextRequest) {
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await apiRequireRole(...WRITE_ROLES);
+  const auth = await apiRequireRole(...WORKER_CREATE_ROLES);
   if (auth instanceof NextResponse) return auth;
 
   let body: unknown;

@@ -4,7 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { apiRequireRole, READ_ALL_ROLES, SETTINGS_ROLES } from "@/lib/auth/guards";
+import { apiRequireRole, READ_ALL_ROLES, WORKER_EDIT_ROLES } from "@/lib/auth/guards";
 import { workerUpdateSchema, deriveFullName } from "@/lib/validators/worker";
 import { periodCosecha } from "@/lib/payroll/period-cosecha";
 
@@ -115,7 +115,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const auth = await apiRequireRole(...SETTINGS_ROLES);
+  const auth = await apiRequireRole(...WORKER_EDIT_ROLES);
   if (auth instanceof NextResponse) return auth;
 
   const { id } = await params;
