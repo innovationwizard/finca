@@ -13,6 +13,7 @@ import { cuiMatchKey } from "@/lib/harvest/cui";
 import { guatemalaTodayISO } from "@/lib/harvest/dates";
 import { queueEnrollment } from "@/lib/harvest/queue";
 import { offlineDb, type CachedCuadrilla } from "@/lib/offline/db";
+import { DOCUMENT_READ_ROLE_NAMES } from "@/lib/auth/roles";
 import { WORKER_CATEGORIES, categoryLabel, type WorkerCategoryValue } from "@/lib/workers/category-label";
 
 type Mode = "nuevo" | "existente";
@@ -47,6 +48,11 @@ export function RegistrarClient({
   const [apellidos, setApellidos] = useState("");
   const [fechaNacimiento, setFechaNacimiento] = useState("");
   const [cui, setCui] = useState("");
+  const [docPath, setDocPath] = useState<"unset" | "dpi" | "partida" | "manual">("unset");
+  const [identityAccepted, setIdentityAccepted] = useState(false);
+  const [readingDoc, setReadingDoc] = useState(false);
+  const docFileRef = useRef<HTMLInputElement>(null);
+  const canReadDocument = (DOCUMENT_READ_ROLE_NAMES as readonly string[]).includes(role);
   const [existingId, setExistingId] = useState<string | null>(null);
   const [nameQuery, setNameQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -140,9 +146,85 @@ export function RegistrarClient({
     }
   }
 
+  async function shrinkJpeg(blob: Blob): Promise<Blob> {
+    const url = URL.createObjectURL(blob);
+    try {
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("No se pudo leer la foto"));
+        img.src = url;
+      });
+      const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return blob;
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const shrunk = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+      return shrunk ?? blob;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function readDocument(file: Blob, kind: "dpi" | "partida") {
+    setReadingDoc(true);
+    setNotice(null);
+    setIdentityAccepted(false);
+    try {
+      const jpeg = await shrinkJpeg(file);
+      await keepPhoto(kind === "dpi" ? "dpiFront" : "partida", jpeg);
+      if (!navigator.onLine) {
+        setNotice("Sin señal. Escriba los datos.");
+        return;
+      }
+      const imageBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? "").split(",")[1] ?? "");
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(jpeg);
+      });
+      const res = await fetch("/api/cosecha/leer-documento", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64, kind: kind === "dpi" ? "DPI" : "PARTIDA" }),
+      });
+      const data = (await res.json().catch(() => null)) as { nombres?: string | null; apellidos?: string | null; cui?: string | null; read?: boolean } | null;
+      if (!res.ok || !data?.read) {
+        setNotice("No se pudo leer. Escríbalos.");
+        return;
+      }
+      if (data.nombres) setNombres(data.nombres);
+      if (data.apellidos) setApellidos(data.apellidos);
+      if (data.cui) setCui(data.cui);
+      const missed = [!data.nombres && "los nombres", !data.apellidos && "los apellidos", !data.cui && "el CUI"].filter(Boolean);
+      setNotice(missed.length ? `No se leyó ${missed.join(", ")}. Corrija antes de confirmar.` : null);
+    } catch {
+      setNotice("No se pudo leer. Escríbalos.");
+    } finally {
+      setReadingDoc(false);
+    }
+  }
+
+  function acceptIdentity() {
+    const missing: string[] = [];
+    if (!nombres.trim()) missing.push("los nombres");
+    if (!apellidos.trim()) missing.push("los apellidos");
+    if (!cui.trim()) missing.push("el CUI");
+    if (missing.length) {
+      setNotice(`Falta ${missing.join(", ")}.`);
+      return;
+    }
+    setIdentityAccepted(true);
+    setNotice(null);
+  }
+
   function missingFields(): string[] {
     const missing: string[] = [];
     if (category === "TEMPORAL" && !photos.face) missing.push("la foto de la persona");
+    if (category === "TEMPORAL" && canReadDocument && !identityAccepted) missing.push("la confirmación de los datos");
     if (category === "TEMPORAL" && !chosenCrewId) missing.push("la cuadrilla");
     if (category !== "TEMPORAL") {
       const required: PhotoSlot[] = documentType === "DPI" ? ["dpiFront", "dpiBack"] : ["partida"];
@@ -178,7 +260,7 @@ export function RegistrarClient({
       const clientId = await queueEnrollment({
         chosenCategory: category,
         cuadrillaId: chosenCrewId || null,
-        documentType: category === "TEMPORAL" ? "DPI" : documentType,
+        documentType: category !== "TEMPORAL" ? documentType : docPath === "partida" ? "BIRTH_CERTIFICATE" : "DPI",
         nombres,
         apellidos,
         fechaNacimiento,
@@ -232,7 +314,7 @@ export function RegistrarClient({
         <button type="button" onClick={() => setMode("existente")} className={`rounded-full px-3 py-1.5 text-sm ${mode === "existente" ? "bg-earth-600 text-white" : "bg-finca-100"}`}>Rostro existente</button>
       </div>
       <OutboxNotice tables={["enrollments", "face_enrollments"]} />
-      {mode === "nuevo" && category === "TEMPORAL" && (
+      {mode === "nuevo" && category === "TEMPORAL" && (!canReadDocument || identityAccepted) && (
         <>
           <p className="text-base font-medium text-finca-800">Foto de la persona</p>
           <LiveCamera facingMode="environment" videoRef={videoRef} />
@@ -312,6 +394,54 @@ export function RegistrarClient({
               </div>
             )}
           </div>
+          {category === "TEMPORAL" && canReadDocument && docPath === "unset" && (
+            <div className="flex flex-col gap-2">
+              <p className="text-base font-medium text-finca-800">¿Tiene el documento a la mano?</p>
+              <button type="button" onClick={() => { setDocPath("dpi"); setDocumentType("DPI"); }} className="min-h-[60px] rounded-xl bg-finca-900 text-base font-semibold text-white">Tiene DPI</button>
+              <button type="button" onClick={() => { setDocPath("partida"); setDocumentType("BIRTH_CERTIFICATE"); }} className="min-h-[60px] rounded-xl bg-finca-900 text-base font-semibold text-white">Tiene partida</button>
+              <button type="button" onClick={() => setDocPath("manual")} className="min-h-[60px] rounded-xl border border-finca-200 bg-white text-base font-semibold text-finca-900">Escribir a mano</button>
+            </div>
+          )}
+          {category === "TEMPORAL" && canReadDocument && (docPath === "dpi" || docPath === "partida") && !(docPath === "dpi" ? photos.dpiFront : photos.partida) && (
+            <>
+              <p className="text-base text-finca-800">
+                {docPath === "dpi"
+                  ? "La cara del DPI donde se leen los nombres y el número. Las cuatro esquinas, sin brillo."
+                  : "La hoja donde se leen los nombres y el número."}
+              </p>
+              <LiveCamera facingMode="environment" videoRef={videoRef} />
+              <label className={`flex min-h-[60px] items-center justify-center rounded-lg bg-finca-900 px-4 text-base font-semibold text-white ${readingDoc ? "opacity-40" : ""}`}>
+                {readingDoc ? "Leyendo…" : "Tomar foto del documento"}
+                <input
+                  ref={docFileRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={readingDoc}
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file && (docPath === "dpi" || docPath === "partida")) void readDocument(file, docPath);
+                  }}
+                />
+              </label>
+            </>
+          )}
+          {readingDoc && <p className="text-base font-medium text-finca-800">Leyendo el documento…</p>}
+          {category === "TEMPORAL" && canReadDocument && (docPath === "manual" || ((photos.dpiFront || photos.partida) && !readingDoc)) && (
+            <div className="flex flex-col gap-3">
+              {(docPath === "dpi" ? previews.dpiFront : previews.partida) && (
+                <img src={docPath === "dpi" ? previews.dpiFront : previews.partida} alt="Documento" className="h-40 w-full rounded-xl object-contain bg-finca-50" />
+              )}
+              <p className="text-base text-finca-800">Corrija si algo está mal. Luego confirme.</p>
+              <label className="text-sm font-medium text-finca-700">Nombres<input value={nombres} onChange={(event) => setNombres(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" /></label>
+              <label className="text-sm font-medium text-finca-700">Apellidos<input value={apellidos} onChange={(event) => setApellidos(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" /></label>
+              <label className="text-sm font-medium text-finca-700">CUI<input value={cui} onChange={(event) => setCui(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" /></label>
+              <button type="button" onClick={acceptIdentity} className="min-h-[60px] rounded-xl bg-emerald-700 px-4 text-base font-semibold text-white">
+                ¿Estos datos están correctos?
+              </button>
+            </div>
+          )}
           {category !== "TEMPORAL" && (
             <label className="text-sm font-medium text-finca-700">
               Documento
@@ -321,14 +451,22 @@ export function RegistrarClient({
               </select>
             </label>
           )}
-          <label className="text-sm font-medium text-finca-700">Nombres<input value={nombres} onChange={(event) => setNombres(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
-          <label className="text-sm font-medium text-finca-700">Apellidos<input value={apellidos} onChange={(event) => setApellidos(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
-          <label className="text-sm font-medium text-finca-700">Fecha de nacimiento<input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base text-finca-900" /></label>
-          <label className="text-sm font-medium text-finca-700">CUI<input value={cui} onChange={(event) => setCui(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
+          {!(category === "TEMPORAL" && canReadDocument) && (
+            <>
+              <label className="text-sm font-medium text-finca-700">Nombres<input value={nombres} onChange={(event) => setNombres(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
+              <label className="text-sm font-medium text-finca-700">Apellidos<input value={apellidos} onChange={(event) => setApellidos(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
+              <label className="text-sm font-medium text-finca-700">CUI<input value={cui} onChange={(event) => setCui(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 px-3 py-3 text-base" /></label>
+            </>
+          )}
+          {(category !== "TEMPORAL" || !canReadDocument || identityAccepted) && (
+            <label className="text-sm font-medium text-finca-700">Fecha de nacimiento<input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base text-finca-900" /></label>
+          )}
           {notice && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-base text-red-800">{notice}</p>}
-          <button type="button" disabled={saving} onClick={() => void saveNew()} className="min-h-[60px] rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white disabled:opacity-40">
-            {saving ? "Guardando…" : "Guardar y siguiente"}
-          </button>
+          {(category !== "TEMPORAL" || !canReadDocument || identityAccepted) && (
+            <button type="button" disabled={saving} onClick={() => void saveNew()} className="min-h-[60px] rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white disabled:opacity-40">
+              {saving ? "Guardando…" : "Guardar y siguiente"}
+            </button>
+          )}
         </>
       ) : (
         <>

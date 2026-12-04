@@ -117,6 +117,9 @@ export const HARVEST_DESK_ROLES: UserRole[] = [...HARVEST_DESK_ROLE_NAMES];
 /** Exact-CUI fallback on the weighing screen. The spec names these two roles. */
 export const CUI_FALLBACK_ROLES: UserRole[] = [...CUI_FALLBACK_ROLE_NAMES];
 
+/** Caporal, Manager, and Master may ask Textract to read a DPI or a partida. */
+export const DOCUMENT_READ_ROLES: UserRole[] = ["FIELD", "MANAGER", "MASTER"];
+
 /**
  * Reference lists the phone cache reads. FIELD is not in READ_ALL_ROLES, and
  * without these lists the caporal cannot resolve a lote, a price, or a CUI offline.
