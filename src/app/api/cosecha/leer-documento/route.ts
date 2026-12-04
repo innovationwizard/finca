@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DetectDocumentTextCommand, TextractClient } from "@aws-sdk/client-textract";
+import { AnalyzeDocumentCommand, TextractClient } from "@aws-sdk/client-textract";
 import { apiRequireRole, DOCUMENT_READ_ROLES } from "@/lib/auth/guards";
 import { readIdentityLines, type DocumentKind } from "@/lib/harvest/read-document";
 
@@ -36,7 +36,12 @@ export async function POST(request: NextRequest) {
 
   try {
     const client = new TextractClient({ region: process.env.AWS_REGION || "us-west-2" });
-    const result = await client.send(new DetectDocumentTextCommand({ Document: { Bytes: bytes } }));
+    const result = await client.send(
+      new AnalyzeDocumentCommand({
+        Document: { Bytes: bytes },
+        FeatureTypes: ["FORMS"],
+      }),
+    );
     const lines = (result.Blocks ?? [])
       .filter((block) => block.BlockType === "LINE" && block.Text)
       .map((block) => block.Text as string);
