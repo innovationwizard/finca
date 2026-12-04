@@ -52,7 +52,11 @@ export function RegistrarClient({
   const [identityAccepted, setIdentityAccepted] = useState(false);
   const [readingDoc, setReadingDoc] = useState(false);
   const docFileRef = useRef<HTMLInputElement>(null);
-  const canReadDocument = (DOCUMENT_READ_ROLE_NAMES as readonly string[]).includes(role);
+  // Textract is denied by the organization policy. Keep the reader in the code
+  // and send every temporal enrollment straight to the typed fields.
+  const DOCUMENT_READ_ENABLED = false;
+  const canReadDocument =
+    DOCUMENT_READ_ENABLED && (DOCUMENT_READ_ROLE_NAMES as readonly string[]).includes(role);
   const [existingId, setExistingId] = useState<string | null>(null);
   const [nameQuery, setNameQuery] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
