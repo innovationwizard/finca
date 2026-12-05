@@ -50,6 +50,7 @@ export function RegistrarClient({
   const [cui, setCui] = useState("");
   const [docPath, setDocPath] = useState<"unset" | "dpi" | "partida" | "manual">("unset");
   const [identityAccepted, setIdentityAccepted] = useState(false);
+  const [readingDoc, setReadingDoc] = useState(false);
   const [lowConfidence, setLowConfidence] = useState<string[]>([]);
   const docFileRef = useRef<HTMLInputElement>(null);
   const DOCUMENT_READ_ENABLED = true;
