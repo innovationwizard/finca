@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { AnalyzeDocumentCommand, TextractClient } from "@aws-sdk/client-textract";
 import { apiRequireRole, DOCUMENT_READ_ROLES } from "@/lib/auth/guards";
-import { readIdentityLines, type DocumentKind } from "@/lib/harvest/read-document";
+import { extractIdentity } from "@/lib/harvest/extract-identity";
+import type { DocumentKind } from "@/lib/harvest/read-document";
 
 export const runtime = "nodejs";
 
-const MAX_BYTES = 5_000_000;
+const MAX_BYTES = 10_000_000;
 
 function empty() {
-  return { nombres: null, apellidos: null, cui: null, read: false };
+  return {
+    nombres: null,
+    apellidos: null,
+    cui: null,
+    birthDate: null,
+    lowConfidence: [] as string[],
+    read: false,
+  };
 }
 
 export async function POST(request: NextRequest) {
@@ -35,19 +42,15 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const client = new TextractClient({ region: process.env.AWS_REGION || "us-west-2" });
-    const result = await client.send(
-      new AnalyzeDocumentCommand({
-        Document: { Bytes: bytes },
-        FeatureTypes: ["FORMS"],
-      }),
-    );
-    const lines = (result.Blocks ?? [])
-      .filter((block) => block.BlockType === "LINE" && block.Text)
-      .map((block) => block.Text as string);
-    const fields = readIdentityLines(lines, kind);
-    const read = Boolean(fields.nombres || fields.apellidos || fields.cui);
-    return NextResponse.json({ ...fields, read });
+    const extracted = await extractIdentity(bytes, kind);
+    return NextResponse.json({
+      nombres: extracted.nombres,
+      apellidos: extracted.apellidos,
+      cui: extracted.cui,
+      birthDate: extracted.birthDate,
+      lowConfidence: extracted.lowConfidence,
+      read: extracted.read,
+    });
   } catch (err) {
     console.error("POST /api/cosecha/leer-documento:", err);
     return NextResponse.json(empty());

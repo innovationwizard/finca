@@ -50,11 +50,9 @@ export function RegistrarClient({
   const [cui, setCui] = useState("");
   const [docPath, setDocPath] = useState<"unset" | "dpi" | "partida" | "manual">("unset");
   const [identityAccepted, setIdentityAccepted] = useState(false);
-  const [readingDoc, setReadingDoc] = useState(false);
+  const [lowConfidence, setLowConfidence] = useState<string[]>([]);
   const docFileRef = useRef<HTMLInputElement>(null);
-  // Textract is denied by the organization policy. Keep the reader in the code
-  // and send every temporal enrollment straight to the typed fields.
-  const DOCUMENT_READ_ENABLED = false;
+  const DOCUMENT_READ_ENABLED = true;
   const canReadDocument =
     DOCUMENT_READ_ENABLED && (DOCUMENT_READ_ROLE_NAMES as readonly string[]).includes(role);
   const [existingId, setExistingId] = useState<string | null>(null);
@@ -195,16 +193,32 @@ export function RegistrarClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageBase64, kind: kind === "dpi" ? "DPI" : "PARTIDA" }),
       });
-      const data = (await res.json().catch(() => null)) as { nombres?: string | null; apellidos?: string | null; cui?: string | null; read?: boolean } | null;
+      const data = (await res.json().catch(() => null)) as {
+        nombres?: string | null;
+        apellidos?: string | null;
+        cui?: string | null;
+        birthDate?: string | null;
+        lowConfidence?: string[];
+        read?: boolean;
+      } | null;
       if (!res.ok || !data?.read) {
+        setLowConfidence([]);
         setNotice("No se pudo leer. Escríbalos.");
         return;
       }
       if (data.nombres) setNombres(data.nombres);
       if (data.apellidos) setApellidos(data.apellidos);
       if (data.cui) setCui(data.cui);
+      if (data.birthDate) setFechaNacimiento(data.birthDate);
+      setLowConfidence(data.lowConfidence ?? []);
       const missed = [!data.nombres && "los nombres", !data.apellidos && "los apellidos", !data.cui && "el CUI"].filter(Boolean);
-      setNotice(missed.length ? `No se leyó ${missed.join(", ")}. Corrija antes de confirmar.` : null);
+      setNotice(
+        missed.length
+          ? `No se leyó ${missed.join(", ")}. Corrija antes de confirmar.`
+          : data.lowConfidence?.length
+            ? "Revise los datos marcados."
+            : null,
+      );
     } catch {
       setNotice("No se pudo leer. Escríbalos.");
     } finally {
@@ -438,9 +452,21 @@ export function RegistrarClient({
                 <img src={docPath === "dpi" ? previews.dpiFront : previews.partida} alt="Documento" className="h-40 w-full rounded-xl object-contain bg-finca-50" />
               )}
               <p className="text-base text-finca-800">Corrija si algo está mal. Luego confirme.</p>
-              <label className="text-sm font-medium text-finca-700">Nombres<input value={nombres} onChange={(event) => setNombres(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" /></label>
-              <label className="text-sm font-medium text-finca-700">Apellidos<input value={apellidos} onChange={(event) => setApellidos(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" /></label>
-              <label className="text-sm font-medium text-finca-700">CUI<input value={cui} onChange={(event) => setCui(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" /></label>
+              <label className="text-sm font-medium text-finca-700">
+                Nombres
+                <input value={nombres} onChange={(event) => setNombres(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" />
+                {lowConfidence.includes("nombres") && <span className="mt-1 block text-sm text-amber-800">Revise este dato.</span>}
+              </label>
+              <label className="text-sm font-medium text-finca-700">
+                Apellidos
+                <input value={apellidos} onChange={(event) => setApellidos(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" />
+                {lowConfidence.includes("apellidos") && <span className="mt-1 block text-sm text-amber-800">Revise este dato.</span>}
+              </label>
+              <label className="text-sm font-medium text-finca-700">
+                CUI
+                <input value={cui} onChange={(event) => setCui(event.target.value)} className="mt-1 w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base" />
+                {lowConfidence.includes("cui") && <span className="mt-1 block text-sm text-amber-800">Revise este dato.</span>}
+              </label>
               <button type="button" onClick={acceptIdentity} className="min-h-[60px] rounded-xl bg-emerald-700 px-4 text-base font-semibold text-white">
                 ¿Estos datos están correctos?
               </button>
@@ -463,7 +489,11 @@ export function RegistrarClient({
             </>
           )}
           {(category !== "TEMPORAL" || !canReadDocument || identityAccepted) && (
-            <label className="text-sm font-medium text-finca-700">Fecha de nacimiento<input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base text-finca-900" /></label>
+            <label className="text-sm font-medium text-finca-700">
+              Fecha de nacimiento
+              <input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base text-finca-900" />
+              {lowConfidence.includes("birthDate") && <span className="mt-1 block text-sm text-amber-800">Revise este dato.</span>}
+            </label>
           )}
           {notice && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-base text-red-800">{notice}</p>}
           {(category !== "TEMPORAL" || !canReadDocument || identityAccepted) && (
