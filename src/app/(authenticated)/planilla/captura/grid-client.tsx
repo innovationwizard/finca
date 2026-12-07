@@ -98,9 +98,9 @@ export function CapturaGrid({ workers, activities, lotes, periods, canWrite, can
   const visibleRoster = useMemo(() => (workerFilter ? roster.filter((w) => w.id === workerFilter) : roster), [roster, workerFilter]);
 
   const days = useMemo(() => {
-    // Mon–Sat (6 workdays). The séptimo is a computed attendance bonus, not an
-    // enterable 7th day, so the grid never includes Sunday.
-    return Array.from({ length: 6 }, (_, i) => addDays(weekStart, i));
+    // Mon–Sun. Sunday is a normal work day for every worker category. The
+    // séptimo stays a computed Mon–Sat attendance bonus, not a column.
+    return Array.from({ length: DAY_LABELS.length }, (_, i) => addDays(weekStart, i));
   }, [weekStart]);
 
   // A day may be in an OPEN period (enterable), a CLOSED period (historical,

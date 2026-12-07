@@ -9,19 +9,19 @@ export function guatemalaTodayISO(now = new Date()): string {
 }
 
 /**
- * Monday–Saturday week containing an ISO date.
- * Assumption: the farm week used by séptimo, not a Sunday week.
- * A Sunday belongs to the Monday–Saturday that just ended.
+ * Monday–Sunday week containing an ISO date.
+ * Sunday is the last day of that week. Séptimo attendance is still Mon–Sat
+ * and is computed elsewhere.
  */
-export function mondaySaturdayContaining(iso: string): { from: string; to: string } {
+export function mondaySundayContaining(iso: string): { from: string; to: string } {
   const [y, m, d] = iso.split("-").map(Number);
   const utc = Date.UTC(y, m - 1, d);
   const day = new Date(utc).getUTCDay();
   const mondayOffset = day === 0 ? -6 : 1 - day;
   const monday = utc + mondayOffset * 86_400_000;
-  const saturday = monday + 5 * 86_400_000;
+  const sunday = monday + 6 * 86_400_000;
   const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  return { from: isoOf(monday), to: isoOf(saturday) };
+  return { from: isoOf(monday), to: isoOf(sunday) };
 }
 
 export function monthBounds(yyyyMm: string): { from: string; to: string } {

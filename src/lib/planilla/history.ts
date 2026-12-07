@@ -1,7 +1,9 @@
 // =============================================================================
 // src/lib/planilla/history.ts — Planillas Anteriores view model (shared)
-// The pure logic behind the historical review grid: the Mon–Sat weeks a closed
+// The pure logic behind the historical review grid: the Mon–Sun weeks a closed
 // period spans, and the per-worker × per-day cell map built from its records.
+// Sunday is a loggable work day. The séptimo is still judged on Mon–Sat only;
+// `saturday` on each week is that week-end, not the last column.
 // Both the on-screen page (planilla/page.tsx) and the xlsx export
 // (api/planilla/export/route.ts) consume THIS module, so the downloaded
 // workbook can never drift from what the grid shows.
@@ -13,39 +15,44 @@ import { formatQuantity } from "@/lib/utils/format";
 //    stepping by 86_400_000 ms always lands on the next midnight) ──────────────
 export const DAY_MS = 86_400_000;
 export const MONTHS_ES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-export const DAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]; // Mon–Sat (no Sunday: the séptimo is computed, never entered)
+export const DAY_LABELS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
 export const isoUTC = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 export const dayMsUTC = (d: Date): number => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 export const weekMondayMs = (ms: number): number => ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY_MS; // Mon=0
-export const weekSaturdayMs = (ms: number): number => ms + (6 - new Date(ms).getUTCDay()) * DAY_MS;
+// Sunday of the Monday-week that contains `ms`. A Sunday stays on that week
+// (it is not pushed to the following Saturday).
+const weekSundayMs = (ms: number): number => {
+  const day = new Date(ms).getUTCDay();
+  return ms + (day === 0 ? 0 : 7 - day) * DAY_MS;
+};
 export const dm = (iso: string): string => { const [, m, d] = iso.split("-"); return `${d}/${m}`; };
 export const dmy = (iso: string): string => { const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 
-export function weekLabel(monIso: string, satIso: string): string {
+export function weekLabel(monIso: string, endIso: string): string {
   const [, m1, d1] = monIso.split("-");
-  const [, m2, d2] = satIso.split("-");
+  const [, m2, d2] = endIso.split("-");
   return `De ${MONTHS_ES[Number(m1) - 1]} ${Number(d1)} a ${MONTHS_ES[Number(m2) - 1]} ${Number(d2)}`;
 }
 
-export type Week = { index: number; monday: string; saturday: string; days: string[] };
+export type Week = { index: number; monday: string; saturday: string; sunday: string; days: string[] };
 
-// The Mon–Sat calendar weeks the period spans: from the Monday of the week
-// containing its start to the Saturday of the week containing its end. This
-// matches the séptimo "owned week" set for a normal period (which ends on a
-// Saturday) while still covering every day — and therefore every record — of a
-// period whose dates were edited off a week boundary (early payment, etc.).
+// The Mon–Sun calendar weeks the period spans: from the Monday of the week
+// containing its start to the Sunday of the week containing its end. A period
+// that ends on Saturday still shows that week's Sunday, so a Sunday record is
+// never dropped from the grid. `saturday` remains the séptimo week-end.
 export function periodWeeks(start: Date, end: Date): Week[] {
   const firstMon = weekMondayMs(dayMsUTC(start));
-  const lastSat = weekSaturdayMs(dayMsUTC(end));
+  const lastSun = weekSundayMs(dayMsUTC(end));
   const weeks: Week[] = [];
   let idx = 0;
-  for (let t = firstMon; t <= lastSat; t += 7 * DAY_MS) {
+  for (let t = firstMon; t <= lastSun; t += 7 * DAY_MS) {
     weeks.push({
       index: idx++,
       monday: isoUTC(t),
       saturday: isoUTC(t + 5 * DAY_MS),
-      days: Array.from({ length: 6 }, (_, i) => isoUTC(t + i * DAY_MS)),
+      sunday: isoUTC(t + 6 * DAY_MS),
+      days: Array.from({ length: DAY_LABELS.length }, (_, i) => isoUTC(t + i * DAY_MS)),
     });
   }
   return weeks;

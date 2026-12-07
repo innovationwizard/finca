@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { LedgerRow } from "@/lib/harvest/ledger";
-import { guatemalaTodayISO, mondaySaturdayContaining, monthBounds } from "@/lib/harvest/dates";
+import { guatemalaTodayISO, mondaySundayContaining, monthBounds } from "@/lib/harvest/dates";
 import { formatCoffeeWeight } from "@/lib/harvest/weight";
 import { formatGTQ } from "@/lib/utils/format";
 import { categoryLabel } from "@/lib/workers/category-label";
@@ -22,7 +22,7 @@ export function ContabilidadClient({
   const [month, setMonth] = useState(today.slice(0, 7));
 
   const range = useMemo(() => {
-    if (mode === "week") return mondaySaturdayContaining(weekDate);
+    if (mode === "week") return mondaySundayContaining(weekDate);
     if (mode === "month") return monthBounds(month);
     if (openPeriod) return { from: openPeriod.startDate, to: openPeriod.endDate };
     return null;

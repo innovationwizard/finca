@@ -2,7 +2,7 @@
 // src/app/(authenticated)/planilla/page.tsx — "Planillas anteriores"
 // Read-only historical review of CLOSED pay periods. Three tiers:
 //   1. Period navigation: one button per closed period, labeled by number alone.
-//   2. Week selection: one button per Mon–Sat calendar week the period spans
+//   2. Week selection: one button per Mon–Sun calendar week the period spans
 //      (full-week labels, séptimo model) plus "Período completo".
 //   3. Body: a compact Captura-style grid (rows = active roster, columns = days
 //      × Lote · Actividad · Unidades) for the chosen week, or every week when
@@ -137,13 +137,13 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
   const grandTotal = displayWorkers.reduce((s, w) => s + (workerTotals.get(w.id) ?? 0), 0);
 
   // ── Séptimo per week ────────────────────────────────────────────────────────
-  // The grid above is the evidence — six captured day columns per week. The
-  // séptimo is the VERDICT those days produce, and until now it existed on this
+  // The grid above is the evidence — seven captured day columns per week. The
+  // séptimo is the VERDICT of the Mon–Sat days, and until now it existed on this
   // page only inside the Excel download. Figures come from the same module as
   // that download (@/lib/planilla/septimo-semanal), so screen and file agree.
   //
   // TWO LENSES, JOINED BY MONDAY, NEVER FORCED TO AGREE: this page's weeks come
-  // from periodWeeks (the capture lens — full Mon–Sat bands covering the grid),
+  // from periodWeeks (the capture lens — full Mon–Sun bands covering the grid),
   // the séptimo's from septimoWeeks (the money lens — which period OWNS the
   // week). They coincide today, but a grid week with no séptimo counterpart
   // renders "·" rather than being made up.
@@ -253,7 +253,7 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
                   : "border border-finca-200 bg-white text-finca-700 hover:bg-finca-50"
               }`}
             >
-              {weekLabel(w.monday, w.saturday)}
+              {weekLabel(w.monday, w.sunday)}
             </Link>
           );
         })}
@@ -327,10 +327,10 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
                 {visibleWeeks.map((w) => (
                   <th
                     key={w.monday}
-                    colSpan={7}
+                    colSpan={w.days.length + 1}
                     className="border border-finca-100 px-2 py-1 text-center text-[11px] font-semibold text-finca-600"
                   >
-                    {weekLabel(w.monday, w.saturday)}
+                    {weekLabel(w.monday, w.sunday)}
                   </th>
                 ))}
                 <th className="border border-finca-100 bg-finca-100/70" />
@@ -343,7 +343,7 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
                 <Fragment key={w.monday}>
                   {w.days.map((d, i) => (
                     <th key={d} className="min-w-[6.5rem] max-w-[9rem] border border-finca-100 px-2 py-1.5 text-center font-medium">
-                      {DAY_LABELS[i % 6]} {dm(d)}
+                      {DAY_LABELS[i % DAY_LABELS.length]} {dm(d)}
                     </th>
                   ))}
                   <th className="min-w-[4.5rem] border border-finca-100 bg-finca-100/60 px-2 py-1.5 text-center font-medium">

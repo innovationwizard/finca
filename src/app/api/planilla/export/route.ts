@@ -1,7 +1,7 @@
 // =============================================================================
 // src/app/api/planilla/export/route.ts — Planillas Anteriores → Excel Diario
 // Streams a single .xlsx workbook for one CLOSED pay period: one sheet per
-// Mon–Sat week the period spans, plus a "Período completo" sheet, each a ledger
+// Mon–Sun week the period spans, plus a "Período completo" sheet, each a ledger
 // of one row per activity record (Fecha, Trabajador, Lote, Actividad, Unidades,
 // UdM, Costo unitario, Costo) with a grand-total footer. Shares
 // @/lib/planilla/history so the weeks it splits on are the weeks the screen
@@ -23,7 +23,7 @@ const MONEY_FMT = "#,##0.00";
 
 // Excel sheet names: ≤31 chars, and none of : \\ / ? * [ ]. dm() uses "/", so
 // swap it for "." here. The week index keeps names unique within the workbook.
-const sheetName = (w: Week): string => `Sem ${w.index + 1} ${dm(w.monday).replace("/", ".")}-${dm(w.saturday).replace("/", ".")}`;
+const sheetName = (w: Week): string => `Sem ${w.index + 1} ${dm(w.monday).replace("/", ".")}-${dm(w.sunday).replace("/", ".")}`;
 
 // ── Ledger ("Diario") format ─────────────────────────────────────────────────
 // One row per activity record instead of one row per worker, with Lote and

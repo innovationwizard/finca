@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { agriculturalYearFromISO, mondaySaturdayContaining, monthBounds } from "./dates";
+import { agriculturalYearFromISO, mondaySundayContaining, monthBounds } from "./dates";
 
 describe("harvest dates", () => {
-  it("uses Monday–Saturday and puts Sunday in the week that ended", () => {
-    expect(mondaySaturdayContaining("2026-11-04")).toEqual({
+  it("uses Monday–Sunday and keeps Sunday on that week", () => {
+    expect(mondaySundayContaining("2026-11-04")).toEqual({
       from: "2026-11-02",
-      to: "2026-11-07",
+      to: "2026-11-08",
     });
-    expect(mondaySaturdayContaining("2026-11-08")).toEqual({
+    expect(mondaySundayContaining("2026-11-08")).toEqual({
       from: "2026-11-02",
-      to: "2026-11-07",
+      to: "2026-11-08",
     });
   });
 

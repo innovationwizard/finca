@@ -21,7 +21,7 @@
 //
 // Both blocks are scoped by payPeriodId, so the ledger total EQUALS the Bloque 2
 // devengado. Deliberately not the by-date sweep of the Diario export: that pulls
-// whole Mon–Sáb weeks, including days owned by the neighbouring period — money
+// whole Mon–Dom weeks, including days owned by the neighbouring period — money
 // already paid there, which would make the two totals disagree.
 // =============================================================================
 
@@ -273,7 +273,7 @@ export async function buildAuditoriaWorkbook(
   workerId?: string,
   now: Date = new Date(),
 ): Promise<AuditWorkbook> {
-  // The Mon–Sáb weeks the period spans, each clipped to the period's own dates:
+  // The Mon–Dom weeks the period spans, each clipped to the period's own dates:
   // a week sheet shows only the days this period actually paid for, matching
   // the record scope below.
   const startIso = isoUTC(dayMsUTC(period.startDate));
