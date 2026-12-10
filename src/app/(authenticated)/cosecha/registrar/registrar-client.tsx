@@ -28,11 +28,11 @@ const SHOTS: { id: Shot; label: string; slot: PhotoSlot }[] = [
 export function RegistrarClient({
   role,
   canLinkPending,
-  fromEntrega = false,
+  initialCui = "",
 }: {
   role: string;
   canLinkPending: boolean;
-  fromEntrega?: boolean;
+  initialCui?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [mode, setMode] = useState<Mode>("nuevo");
@@ -47,7 +47,7 @@ export function RegistrarClient({
   const [nombres, setNombres] = useState("");
   const [apellidos, setApellidos] = useState("");
   const [fechaNacimiento, setFechaNacimiento] = useState("");
-  const [cui, setCui] = useState("");
+  const [cui, setCui] = useState(initialCui);
   const [docPath, setDocPath] = useState<"unset" | "dpi" | "partida" | "manual">("unset");
   const [identityAccepted, setIdentityAccepted] = useState(false);
   const [readingDoc, setReadingDoc] = useState(false);
@@ -269,8 +269,7 @@ export function RegistrarClient({
     const key = cuiMatchKey(cui);
     const existing = (workers ?? []).find((person) => person.cui === key);
     if (existing) {
-      const known = await offlineDb.faceDescriptors.where("workerId").equals(existing.id).count();
-      goToEntrega(known > 0 ? `/cosecha/entrega?persona=${existing.id}` : `/cosecha/entrega?persona=${existing.id}&burst=1`);
+      goToEntrega(`/cosecha/entrega?persona=${encodeURIComponent(existing.id)}`);
       return;
     }
     setSaving(true);
@@ -289,11 +288,7 @@ export function RegistrarClient({
         descriptionScore: null,
         photos,
       });
-      if (category === "TEMPORAL") {
-        goToEntrega(`/cosecha/entrega?persona=${encodeURIComponent(`local:${clientId}`)}`);
-      } else {
-        goToEntrega(`/cosecha/entrega?enroll=${clientId}&burst=1`);
-      }
+      goToEntrega(`/cosecha/entrega?persona=${encodeURIComponent(`local:${clientId}`)}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "No se pudo guardar en el teléfono");
       setSaving(false);
@@ -305,7 +300,7 @@ export function RegistrarClient({
       setNotice("Elija la persona");
       return;
     }
-    goToEntrega(`/cosecha/entrega?persona=${existingId}&burst=1`);
+    goToEntrega(`/cosecha/entrega?persona=${encodeURIComponent(existingId)}`);
   }
 
   async function pickByCui() {
@@ -329,12 +324,9 @@ export function RegistrarClient({
     <div className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-4 pb-28">
       <HarvestNav role={role} />
       <h1 className="text-2xl font-semibold text-finca-900">Registrar persona</h1>
-      {fromEntrega && category !== "TEMPORAL" && (
-        <p className="text-sm text-finca-500">El rostro se toma en la báscula, al volver a Entrega.</p>
-      )}
       <div className="flex gap-2">
         <button type="button" onClick={() => setMode("nuevo")} className={`rounded-full px-3 py-1.5 text-sm ${mode === "nuevo" ? "bg-earth-600 text-white" : "bg-finca-100"}`}>Nueva persona</button>
-        <button type="button" onClick={() => setMode("existente")} className={`rounded-full px-3 py-1.5 text-sm ${mode === "existente" ? "bg-earth-600 text-white" : "bg-finca-100"}`}>Rostro existente</button>
+        <button type="button" onClick={() => setMode("existente")} className={`rounded-full px-3 py-1.5 text-sm ${mode === "existente" ? "bg-earth-600 text-white" : "bg-finca-100"}`}>Persona existente</button>
       </div>
       <OutboxNotice tables={["enrollments", "face_enrollments"]} />
       {mode === "nuevo" && category === "TEMPORAL" && (!canReadDocument || identityAccepted) && (
@@ -545,7 +537,7 @@ export function RegistrarClient({
           )}
           {notice && <p className="text-sm text-finca-700">{notice}</p>}
           <button type="button" onClick={saveExisting} className="min-h-[60px] rounded-xl bg-finca-900 px-4 py-4 text-base font-semibold text-white">
-            Tomar rostro en la báscula
+            Continuar a la entrega
           </button>
         </>
       )}

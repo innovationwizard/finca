@@ -6,7 +6,7 @@ export const metadata = { title: "Registrar persona" };
 export default async function RegistrarPage({
   searchParams,
 }: {
-  searchParams: Promise<{ desde?: string }>;
+  searchParams: Promise<{ cui?: string }>;
 }) {
   const user = await requireRole(...HARVEST_ROLES);
   const params = await searchParams;
@@ -14,7 +14,7 @@ export default async function RegistrarPage({
     <RegistrarClient
       role={user.role}
       canLinkPending={SETTINGS_ROLES.includes(user.role)}
-      fromEntrega={params.desde === "entrega"}
+      initialCui={params.cui ?? ""}
     />
   );
 }
