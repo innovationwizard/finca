@@ -251,7 +251,7 @@ export function RegistrarClient({
     }
     if (!nombres.trim()) missing.push("los nombres");
     if (!apellidos.trim()) missing.push("los apellidos");
-    if (!fechaNacimiento) missing.push("la fecha de nacimiento");
+    if (category !== "TEMPORAL" && !fechaNacimiento) missing.push("la fecha de nacimiento");
     if (!cui.trim()) missing.push("el CUI");
     return missing;
   }
@@ -506,7 +506,10 @@ export function RegistrarClient({
           )}
           {(category !== "TEMPORAL" || !canReadDocument || identityAccepted) && (
             <label className="text-sm font-medium text-finca-700">
-              Fecha de nacimiento
+              Fecha de nacimiento{category === "TEMPORAL" ? " (opcional)" : ""}
+              {category === "TEMPORAL" && (
+                <span className="mt-1 block text-sm font-normal text-finca-600">Puede guardar y seguir sin escribirla.</span>
+              )}
               <input type="date" value={fechaNacimiento} onChange={(event) => setFechaNacimiento(event.target.value)} className="mt-1 min-h-[60px] w-full rounded-lg border border-finca-200 bg-white px-3 py-3 text-base text-finca-900" />
               {lowConfidence.includes("birthDate") && <span className="mt-1 block text-sm text-amber-800">Revise este dato.</span>}
             </label>

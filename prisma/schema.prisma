@@ -535,10 +535,11 @@ model FaceMatchEvent {
 }
 
 // Offline enrollment bundle once it has reached the server.
-// workerId stays null until the four manual fields are accepted, or until an
-// operator links a worker created in production. That UPDATE copies descriptor
-// into face_descriptors (trigger in the migration). The happy path inserts the
-// face rows itself and does not rely on the trigger.
+// workerId stays null until nombres, apellidos, and CUI are present, or until
+// an operator links a worker created in production. A temporal may omit the
+// birth date. That UPDATE copies descriptor into face_descriptors (trigger in
+// the migration). The happy path inserts the face rows itself and does not
+// rely on the trigger.
 model EnrollmentCapture {
   id              String         @id @default(uuid(7)) @db.Uuid
   clientId        String         @unique @map("client_id")

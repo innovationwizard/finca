@@ -43,20 +43,32 @@ function isUniqueTarget(err: unknown, token: string): boolean {
   return text.toLowerCase().includes(token.toLowerCase());
 }
 
-function completePerson(data: EnrollmentPayload): {
+function birthDateOf(value: string | null | undefined): string | null | undefined {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function birthDateOrNull(iso: string | null): Date | null {
+  return iso ? new Date(`${iso}T00:00:00.000Z`) : null;
+}
+
+function completePerson(
+  data: EnrollmentPayload,
+  category: WorkerCategoryValue,
+): {
   nombres: string;
   apellidos: string;
-  fechaNacimiento: string;
+  fechaNacimiento: string | null;
   cui: string;
   cuiAsPrinted: string;
 } | null {
   const nombres = data.nombres?.trim() ?? "";
   const apellidos = data.apellidos?.trim() ?? "";
-  const fechaNacimiento = data.fechaNacimiento?.trim() ?? "";
+  const fechaNacimiento = birthDateOf(data.fechaNacimiento);
   const rawCui = data.cui?.trim() ?? "";
-  if (!nombres || !apellidos || !/^\d{4}-\d{2}-\d{2}$/.test(fechaNacimiento) || !rawCui) {
-    return null;
-  }
+  if (!nombres || !apellidos || !rawCui || fechaNacimiento === undefined) return null;
+  if (!fechaNacimiento && category !== "TEMPORAL") return null;
   const stored = splitCui(rawCui);
   if (!stored.cui) return null;
   return { nombres, apellidos, fechaNacimiento, ...stored };
@@ -77,7 +89,7 @@ export async function syncEnrollment(
     return { ok: false, error: "El descriptor facial no tiene 1024 valores", retry: false };
   }
   const captureTime = data.captureTime ? new Date(data.captureTime) : new Date();
-  const person = completePerson(data);
+  const person = completePerson(data, chosenCategory);
   const cuadrillaId = data.cuadrillaId?.trim() || null;
   if (cuadrillaId && !/^[0-9a-f-]{36}$/i.test(cuadrillaId)) {
     return { ok: false, error: "Cuadrilla inválida", retry: false };
@@ -142,7 +154,7 @@ export async function syncEnrollment(
           nombres: person.nombres,
           apellidos: person.apellidos,
           fullName: deriveFullName(person.nombres, person.apellidos),
-          fechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+          fechaNacimiento: birthDateOrNull(person.fechaNacimiento),
           category: chosenCategory,
           cuadrillaId,
           personPhotoPath: data.facePhotoPath ?? null,
@@ -172,7 +184,7 @@ export async function syncEnrollment(
               backImageUrl: data.dpiBackPath ?? null,
               nombres: person.nombres,
               apellidos: person.apellidos,
-              fechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+              fechaNacimiento: birthDateOrNull(person.fechaNacimiento),
             },
           });
         } else {
@@ -180,7 +192,7 @@ export async function syncEnrollment(
             data: {
               documentId: document.id,
               imageUrl: data.partidaPath ?? null,
-              inscritoFechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+              inscritoFechaNacimiento: birthDateOrNull(person.fechaNacimiento),
             },
           });
         }
@@ -206,7 +218,7 @@ export async function syncEnrollment(
           documentType,
           nombres: person.nombres,
           apellidos: person.apellidos,
-          fechaNacimiento: new Date(`${person.fechaNacimiento}T00:00:00.000Z`),
+          fechaNacimiento: birthDateOrNull(person.fechaNacimiento),
           cui: person.cui,
           cuiAsPrinted: person.cuiAsPrinted,
           facePhotoPath: data.facePhotoPath ?? null,
