@@ -80,6 +80,7 @@ export function EntregaClient({
   const [enrollId, setEnrollId] = useState<string | null>(enrollClientId);
   const [burstPersona, setBurstPersona] = useState<string | null>(personaId);
   const started = useRef(false);
+  const skipBurst = useRef(false);
   const pendingProbe = useRef<{ clientId: string; workerId: string; descriptor: number[] } | null>(null);
   const unknownSince = useRef<number | null>(null);
 
@@ -180,6 +181,7 @@ export function EntregaClient({
 
   useEffect(() => {
     if (stage !== "burst") return;
+    skipBurst.current = false;
     let stopped = false;
     const kept: KeptFrame[] = [];
     const startedAt = performance.now();
@@ -203,12 +205,14 @@ export function EntregaClient({
         }
       }
       if (burstReady(kept.length, elapsed)) {
+        if (skipBurst.current) return;
         const index = frontalIndex(kept.map((frame) => frame.yaw));
         const best = kept[index];
         if (best) {
           try {
             await finishBurst(kept.map((frame) => frame.descriptor), best.still);
           } catch (err) {
+            if (skipBurst.current) return;
             setNotice(err instanceof Error ? err.message : "No se pudo guardar el rostro");
             setStage("camera");
           }
@@ -250,7 +254,34 @@ export function EntregaClient({
     setStage("locked");
   }
 
+  async function continueWithoutPhoto() {
+    skipBurst.current = true;
+    try {
+      let workerId = burstPersona;
+      if (enrollId) {
+        const flushed = navigator.onLine ? await flushOutbox() : null;
+        if (navigator.onLine) await refreshReferenceData();
+        const link = flushed?.links.find((row) => row.clientId === enrollId);
+        workerId = link?.workerId ?? `local:${enrollId}`;
+      }
+      if (!workerId) {
+        setNotice("Falta la persona");
+        setStage("camera");
+        return;
+      }
+      const view = await viewOf(workerId);
+      setPerson(view);
+      setProbe(null);
+      setNotice(null);
+      setStage("locked");
+    } catch (err) {
+      skipBurst.current = false;
+      setNotice(err instanceof Error ? err.message : "No se pudo continuar");
+    }
+  }
+
   async function finishBurst(descriptors: number[][], face: Blob) {
+    if (skipBurst.current) return;
     let workerId = burstPersona;
     if (enrollId) {
       await attachBurstToEnrollment(enrollId, descriptors, face);
@@ -268,6 +299,7 @@ export function EntregaClient({
     }
     if (!workerId) throw new Error("Falta la persona");
     const view = await viewOf(workerId);
+    if (skipBurst.current) return;
     if (!view.photoUrl) view.photoUrl = URL.createObjectURL(face);
     setPerson(view);
     setProbe(descriptors[0] ?? null);
@@ -458,6 +490,12 @@ export function EntregaClient({
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
           Hoy está fuera del período abierto en este teléfono. La entrega se guarda aquí y se envía cuando el período la cubra.
         </p>
+      )}
+
+      {stage === "burst" && (
+        <button type="button" onClick={() => void continueWithoutPhoto()} className="min-h-[60px] rounded-xl bg-finca-100 px-4 py-3 text-base font-semibold text-finca-900">
+          Continuar sin foto
+        </button>
       )}
 
       {(stage === "camera" || stage === "burst") && (

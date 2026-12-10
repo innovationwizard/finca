@@ -61,6 +61,7 @@ export function RegistrarClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [faceCameraOpen, setFaceCameraOpen] = useState(false);
 
   const workers = useLiveQuery(() => offlineDb.workers.orderBy("fullName").toArray(), []);
   const crews = useLiveQuery(() => offlineDb.cuadrillas.orderBy("name").toArray(), []);
@@ -242,7 +243,6 @@ export function RegistrarClient({
 
   function missingFields(): string[] {
     const missing: string[] = [];
-    if (category === "TEMPORAL" && !photos.face) missing.push("la foto de la persona");
     if (category === "TEMPORAL" && canReadDocument && !identityAccepted) missing.push("la confirmación de los datos");
     if (category === "TEMPORAL" && !chosenCrewId) missing.push("la cuadrilla");
     if (category !== "TEMPORAL") {
@@ -289,7 +289,11 @@ export function RegistrarClient({
         descriptionScore: null,
         photos,
       });
-      goToEntrega(`/cosecha/entrega?enroll=${clientId}&burst=1`);
+      if (category === "TEMPORAL") {
+        goToEntrega(`/cosecha/entrega?persona=${encodeURIComponent(`local:${clientId}`)}`);
+      } else {
+        goToEntrega(`/cosecha/entrega?enroll=${clientId}&burst=1`);
+      }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "No se pudo guardar en el teléfono");
       setSaving(false);
@@ -335,23 +339,32 @@ export function RegistrarClient({
       <OutboxNotice tables={["enrollments", "face_enrollments"]} />
       {mode === "nuevo" && category === "TEMPORAL" && (!canReadDocument || identityAccepted) && (
         <>
-          <p className="text-base font-medium text-finca-800">Foto de la persona</p>
-          <LiveCamera facingMode="environment" videoRef={videoRef} />
-          <label className={`flex min-h-[60px] items-center justify-center rounded-lg bg-finca-900 px-4 py-3 text-base font-semibold text-white ${busy ? "opacity-40" : ""}`}>
-            {busy ? "Guardando…" : "Tomar foto de la persona"}
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              disabled={busy}
-              className="sr-only"
-              onChange={(event) => void takePhotoFile(event.target.files?.[0])}
-            />
-          </label>
-          <button type="button" disabled={busy} onClick={() => void takePhoto()} className="min-h-[60px] rounded-lg bg-finca-100 px-4 py-3 text-base font-medium text-finca-800 disabled:opacity-40">
-            Usar la imagen de la cámara
-          </button>
+          <p className="text-base font-medium text-finca-800">Foto de la persona (opcional)</p>
+          <p className="text-sm text-finca-600">Puede guardar y seguir sin tomarla.</p>
+          {faceCameraOpen ? (
+            <>
+              <LiveCamera facingMode="environment" videoRef={videoRef} />
+              <label className={`flex min-h-[60px] items-center justify-center rounded-lg bg-finca-900 px-4 py-3 text-base font-semibold text-white ${busy ? "opacity-40" : ""}`}>
+                {busy ? "Guardando…" : "Tomar foto de la persona"}
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={busy}
+                  className="sr-only"
+                  onChange={(event) => void takePhotoFile(event.target.files?.[0])}
+                />
+              </label>
+              <button type="button" disabled={busy} onClick={() => void takePhoto()} className="min-h-[60px] rounded-lg bg-finca-100 px-4 py-3 text-base font-medium text-finca-800 disabled:opacity-40">
+                Usar la imagen de la cámara
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setFaceCameraOpen(true)} className="min-h-[60px] rounded-lg border border-finca-200 bg-white px-4 py-3 text-base font-medium text-finca-800">
+              {previews.face ? "Tomar otra foto" : "Tomar foto de la persona"}
+            </button>
+          )}
           {previews.face && (
             <img src={previews.face} alt="Foto guardada de la persona" className="h-48 w-full rounded-xl object-cover" />
           )}
@@ -428,7 +441,9 @@ export function RegistrarClient({
                   ? "La cara del DPI donde se leen los nombres y el número. Las cuatro esquinas, sin brillo."
                   : "La hoja donde se leen los nombres y el número."}
               </p>
-              <LiveCamera facingMode="environment" videoRef={videoRef} />
+              <button type="button" disabled={readingDoc} onClick={() => setDocPath("manual")} className="min-h-[60px] rounded-xl border border-finca-200 bg-white text-base font-semibold text-finca-900 disabled:opacity-40">
+                Escribir a mano
+              </button>
               <label className={`flex min-h-[60px] items-center justify-center rounded-lg bg-finca-900 px-4 text-base font-semibold text-white ${readingDoc ? "opacity-40" : ""}`}>
                 {readingDoc ? "Leyendo…" : "Tomar foto del documento"}
                 <input
