@@ -5,21 +5,20 @@
 // Listens for online/offline events, auto-flushes outbox, refreshes cache
 // =============================================================================
 
-import { useEffect, useRef } from "react";
-import { useSyncStore } from "@/hooks/use-sync-status";
-import { flushOutbox, getPendingCount, refreshReferenceData } from "@/lib/offline/sync-engine";
+import { useEffect } from "react";
+import { flushAndReport, useSyncStore } from "@/hooks/use-sync-status";
+import { getPendingCount, refreshReferenceData } from "@/lib/offline/sync-engine";
 
 const POLL_INTERVAL_MS = 30_000; // Check pending count every 30s
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
-  const { setOnline, setPendingCount, setSyncing } = useSyncStore();
-  const flushingRef = useRef(false);
+  const { setOnline, setPendingCount } = useSyncStore();
 
   // Online/offline listeners
   useEffect(() => {
     const goOnline = async () => {
       setOnline(true);
-      await doSync();
+      await flushAndReport();
       await refreshReferenceData();
     };
 
@@ -39,7 +38,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     // If online on mount, flush
     if (navigator.onLine) {
-      doSync();
+      void flushAndReport();
     }
 
     return () => {
@@ -55,20 +54,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function doSync() {
-    if (flushingRef.current) return;
-    flushingRef.current = true;
-    setSyncing(true);
-
-    try {
-      await flushOutbox();
-    } finally {
-      flushingRef.current = false;
-      setSyncing(false);
-      await updatePendingCount();
-    }
-  }
 
   async function updatePendingCount() {
     try {

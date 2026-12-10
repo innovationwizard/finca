@@ -43,7 +43,11 @@ type ServerSync = {
 };
 
 export async function flushOutbox(): Promise<SyncResult> {
-  const pending = await offlineDb.outbox.where("attempts").below(MAX_RETRIES).toArray();
+  // `attempts` is not an IndexedDB index. where() throws SchemaError on it,
+  // which used to abort every send before a request left the device.
+  // The queue only holds unpublished rows, and this predicate matches almost
+  // all of them, so a primary-key scan is the right read.
+  const pending = (await offlineDb.outbox.toArray()).filter((row) => row.attempts < MAX_RETRIES);
   if (pending.length === 0) {
     return { synced: 0, failed: 0, remaining: await offlineDb.outbox.count(), links: [], codes: [] };
   }

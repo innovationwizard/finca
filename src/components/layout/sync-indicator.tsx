@@ -7,7 +7,7 @@
 import { useSyncStatus } from "@/hooks/use-sync-status";
 
 export function SyncIndicator() {
-  const { isOnline, pendingCount, isSyncing } = useSyncStatus();
+  const { isOnline, pendingCount, isSyncing, syncError } = useSyncStatus();
 
   if (isSyncing) {
     return (
@@ -27,9 +27,23 @@ export function SyncIndicator() {
     return (
       <div className="flex items-center gap-2 text-xs">
         <span className="inline-flex h-2 w-2 rounded-full bg-amber-400" />
-        <span className="text-amber-600">
+        <span className="break-words text-amber-600">
           Sin conexión
           {pendingCount > 0 && ` · ${pendingCount} pendiente${pendingCount > 1 ? "s" : ""}`}
+          {syncError && ` · ${syncError}`}
+        </span>
+      </div>
+    );
+  }
+
+  if (syncError) {
+    return (
+      <div className="flex items-center gap-2 text-xs">
+        <span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+        <span className="break-words text-amber-600">
+          {pendingCount > 0
+            ? `${pendingCount} pendiente${pendingCount > 1 ? "s" : ""} · ${syncError}`
+            : syncError}
         </span>
       </div>
     );

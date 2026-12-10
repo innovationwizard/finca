@@ -1,8 +1,29 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { offlineDb } from "@/lib/offline/db";
+import { offlineDb, type OutboxEntry } from "@/lib/offline/db";
 import { dismissOutboxEntry } from "@/lib/offline/sync-engine";
+
+function personName(row: OutboxEntry): string | null {
+  try {
+    const data = JSON.parse(row.payload) as { nombres?: unknown; apellidos?: unknown };
+    const parts = [data.nombres, data.apellidos].filter(
+      (part): part is string => typeof part === "string" && part.trim().length > 0,
+    );
+    const name = parts.join(" ").trim();
+    return name || null;
+  } catch {
+    return null;
+  }
+}
+
+function confirmDismiss(row: OutboxEntry): boolean {
+  const name = personName(row);
+  const title = name ? `¿Quitar a ${name} de la cola?` : "¿Quitar este dato de la cola?";
+  return confirm(
+    `${title}\n\nSe borrará de este teléfono y no se enviará al servidor. Esta acción no se puede deshacer.`,
+  );
+}
 
 export function OutboxNotice({ tables }: { tables: string[] }) {
   const rows = useLiveQuery(
@@ -19,7 +40,10 @@ export function OutboxNotice({ tables }: { tables: string[] }) {
           <button
             type="button"
             className="mt-1 text-xs font-medium underline"
-            onClick={() => row.id && dismissOutboxEntry(row.id)}
+            onClick={() => {
+              if (!row.id || !confirmDismiss(row)) return;
+              void dismissOutboxEntry(row.id);
+            }}
           >
             Quitar de la cola
           </button>

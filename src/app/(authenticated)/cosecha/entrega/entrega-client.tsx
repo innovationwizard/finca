@@ -13,7 +13,7 @@ import { guatemalaTodayISO } from "@/lib/harvest/dates";
 import { round2 } from "@/lib/harvest/weight";
 import { categoryLabel } from "@/lib/workers/category-label";
 import { offlineDb, type LocalTicket } from "@/lib/offline/db";
-import { flushOutbox } from "@/lib/offline/sync-engine";
+import { flushAndReport } from "@/hooks/use-sync-status";
 
 type Stage = "lookup" | "locked" | "receipt";
 
@@ -176,7 +176,7 @@ export function EntregaClient({
       setTicket(row);
       setStage("receipt");
       setNotice(null);
-      if (navigator.onLine) void flushOutbox();
+      if (navigator.onLine) void flushAndReport();
     } catch {
       setNotice("No se pudo guardar en el teléfono");
     } finally {
