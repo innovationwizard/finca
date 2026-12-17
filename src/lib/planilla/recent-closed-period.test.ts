@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickMostRecentClosed } from "./recent-closed-period";
+import { closedPeriodsNewestFirst, pickMostRecentClosed } from "./recent-closed-period";
 
 const utc = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
@@ -20,5 +20,18 @@ describe("pickMostRecentClosed", () => {
   it("returns null when nothing is closed", () => {
     expect(pickMostRecentClosed([])).toBeNull();
     expect(pickMostRecentClosed([{ id: 15, isClosed: false, startDate: utc("2026-12-18") }])).toBeNull();
+  });
+});
+
+describe("closedPeriodsNewestFirst", () => {
+  it("puts a period closed today first and drops the open successor", () => {
+    const rows = [
+      { id: 12, isClosed: true, startDate: utc("2026-09-10") },
+      { id: 15, isClosed: false, startDate: utc("2026-12-18") },
+      { id: 14, isClosed: true, startDate: utc("2026-11-12") },
+      { id: 13, isClosed: true, startDate: utc("2026-10-16") },
+      { id: 11, isClosed: true, startDate: utc("2026-08-12") },
+    ];
+    expect(closedPeriodsNewestFirst(rows, 3).map((p) => p.id)).toEqual([14, 13, 12]);
   });
 });

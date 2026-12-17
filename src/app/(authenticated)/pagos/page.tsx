@@ -4,6 +4,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth/guards";
+import { closedPeriodsNewestFirst } from "@/lib/planilla/recent-closed-period";
 import { PagosView } from "./pagos-view";
 
 export const metadata = { title: "Pagos" };
@@ -11,28 +12,25 @@ export const metadata = { title: "Pagos" };
 export default async function PagosPage() {
   await requireRole("CFO", "MASTER", "CONSULTANT");
 
-  // The 3 most recent ALREADY-ENDED pay periods, by date. Deliberately NOT
-  // scoped to the current agricultural year: near a year boundary, the most
-  // recent period — or its one/two predecessors — can fall in the prior year,
-  // and all three must still resolve.
-  const now = new Date();
-  const todayUtc = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  // The 3 newest CLOSED pay periods, same order as the audit download (newest
+  // start date first). A period closed today is the first chip immediately.
+  // Deliberately NOT scoped to the current agricultural year: near a year
+  // boundary, the newest period — or the one or two before it — can fall in
+  // the prior year, and all three must still resolve.
+  const periods = closedPeriodsNewestFirst(
+    await prisma.payPeriod.findMany({
+      where: { isClosed: true },
+      select: {
+        id: true,
+        periodNumber: true,
+        startDate: true,
+        endDate: true,
+        type: true,
+        isClosed: true,
+      },
+    }),
+    3,
   );
-
-  const periods = await prisma.payPeriod.findMany({
-    where: { endDate: { lt: todayUtc } },
-    orderBy: { endDate: "desc" },
-    take: 3,
-    select: {
-      id: true,
-      periodNumber: true,
-      startDate: true,
-      endDate: true,
-      type: true,
-      isClosed: true,
-    },
-  });
 
   const serializedPeriods = periods.map((p) => ({
     id: p.id,

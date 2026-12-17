@@ -73,9 +73,8 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
   }
 
   // The audit download is pinned to ONE period regardless of which chip is
-  // selected: the newest closed one (same rule as the route). A period closed
-  // today is included immediately. Pagos still waits for endDate < today; this
-  // button does not.
+  // selected: the newest closed one, which is also Pagos' "más reciente" chip.
+  // A period closed today is included immediately.
   const auditPeriod = pickMostRecentClosed(periods);
 
   // Selected period (default: most recent closed).

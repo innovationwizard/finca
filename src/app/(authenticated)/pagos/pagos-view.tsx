@@ -3,7 +3,7 @@
 // =============================================================================
 // src/app/(authenticated)/pagos/pagos-view.tsx — Bank CSV export
 //
-// Pick one of the 3 most recent ended pay periods + the payment type (A/P),
+// Pick one of the 3 newest closed pay periods + the payment type (A/P),
 // preview the exact file that will be sent to the bank, and download it. The
 // preview IS the file, 1:1. Workers who cannot be paid by file (no bank account,
 // or nothing to pay) are listed by name in a warning so none vanish silently.
@@ -227,7 +227,7 @@ export function PagosView({
       <div className="rounded-xl border border-finca-200 bg-white p-4 shadow-sm">
         {periods.length === 0 ? (
           <p className="text-sm text-finca-500">
-            No hay períodos de pago finalizados todavía.
+            No hay períodos cerrados todavía.
           </p>
         ) : (
           <div className="flex flex-wrap items-end gap-4">

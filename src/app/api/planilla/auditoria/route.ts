@@ -1,8 +1,8 @@
 // =============================================================================
 // src/app/api/planilla/auditoria/route.ts — Planillas Anteriores → Excel Auditoría
 // Streams the audit workbook for the newest CLOSED pay period (by start date).
-// The button on Planillas anteriores labels this same period. A period closed
-// today is included immediately — this is not Pagos' "end date before today".
+// The button on Planillas anteriores labels this same period, and it is the
+// chip Pagos marks "más reciente". A period closed today is included immediately.
 //
 // The workbook itself is built by @/lib/planilla/auditoria-xlsx, shared with the
 // open-period download on Revisión y Autorización (./abierto). This route only

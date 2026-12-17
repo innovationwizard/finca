@@ -1,14 +1,13 @@
 // =============================================================================
-// src/lib/planilla/recent-closed-period.ts — which closed period the audit
-// download names.
+// src/lib/planilla/recent-closed-period.ts — newest CLOSED pay periods.
 //
-// Planillas anteriores pins "Descargar Excel Auditoría" to ONE period, whatever
-// chip is selected. That period is the newest CLOSED one, by start date.
-// Period numbers restarted in 2026 and are not an order.
+// Shared by Planillas anteriores (the audit download is the single newest) and
+// Pagos (the three newest chips, first one marked "más reciente"). Both name a
+// period the moment it is closed. Ordering is start date, because period
+// numbers restarted in 2026 and are not an order.
 //
-// This is not the Pagos rule (end date strictly before today). That rule hides
-// a period closed today until the next UTC date. The audit button has to name
-// the period the moment it is closed.
+// An end date of today still counts. "End date strictly before today" hides a
+// period closed this morning until the next UTC date.
 // =============================================================================
 
 export type ClosedPeriodCandidate = {
@@ -16,14 +15,19 @@ export type ClosedPeriodCandidate = {
   startDate: Date;
 };
 
-/** Newest closed period. An open period is ignored even if its window is later.
- *  A period closed today is eligible immediately; its end date is not compared
- *  to today. */
+/** Closed periods, newest start date first. An open period is dropped even
+ *  when its window starts later. `limit` keeps the first N of that order. */
+export function closedPeriodsNewestFirst<T extends ClosedPeriodCandidate>(
+  periods: T[],
+  limit?: number,
+): T[] {
+  const closed = periods
+    .filter((period) => period.isClosed)
+    .sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
+  return limit === undefined ? closed : closed.slice(0, limit);
+}
+
+/** The single newest closed period, or null when none is closed. */
 export function pickMostRecentClosed<T extends ClosedPeriodCandidate>(periods: T[]): T | null {
-  let best: T | null = null;
-  for (const period of periods) {
-    if (!period.isClosed) continue;
-    if (!best || period.startDate.getTime() > best.startDate.getTime()) best = period;
-  }
-  return best;
+  return closedPeriodsNewestFirst(periods, 1)[0] ?? null;
 }
