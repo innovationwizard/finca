@@ -1,9 +1,8 @@
 // =============================================================================
 // src/app/api/planilla/auditoria/route.ts — Planillas Anteriores → Excel Auditoría
-// Streams the audit workbook for the MOST RECENT ALREADY-ENDED pay period — the
-// same period the Pagos page shows first as "más reciente", picked by the same
-// query (endDate < today, newest first), so the dates on the button always equal
-// the dates on that page's chip.
+// Streams the audit workbook for the newest CLOSED pay period (by start date).
+// The button on Planillas anteriores labels this same period. A period closed
+// today is included immediately — this is not Pagos' "end date before today".
 //
 // The workbook itself is built by @/lib/planilla/auditoria-xlsx, shared with the
 // open-period download on Revisión y Autorización (./abierto). This route only
@@ -16,6 +15,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { apiRequireRole, READ_ALL_ROLES } from "@/lib/auth/guards";
 import { buildAuditoriaWorkbook } from "@/lib/planilla/auditoria-xlsx";
+import { pickMostRecentClosed } from "@/lib/planilla/recent-closed-period";
 
 export const runtime = "nodejs"; // the xlsx writer needs Node APIs, not edge
 export const dynamic = "force-dynamic"; // auth + always-fresh period data
@@ -28,21 +28,17 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const workerId = searchParams.get("trabajador");
 
-  // THE period: newest already-ended one — the identical query the Pagos page
-  // runs for its "más reciente" chip (pagos/page.tsx), so the dates on the
-  // button and the dates in this file are the same dates by construction.
-  // Deliberately NOT scoped by agricultural year, and NOT filtered on isClosed:
-  // Pagos does neither, and matching it is the requirement. A period that has
-  // ended but is not yet closed can still change, so the workbook says which.
+  // THE period: newest closed one, same pick as the button label. Not scoped
+  // by agricultural year — a new cosecha has no closed period of its own yet.
   const now = new Date();
-  const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const period = await prisma.payPeriod.findFirst({
-    where: { endDate: { lt: todayUtc } },
-    orderBy: { endDate: "desc" },
-    select: { id: true, periodNumber: true, startDate: true, endDate: true, isClosed: true },
-  });
+  const period = pickMostRecentClosed(
+    await prisma.payPeriod.findMany({
+      where: { isClosed: true },
+      select: { id: true, periodNumber: true, startDate: true, endDate: true, isClosed: true },
+    }),
+  );
   if (!period) {
-    return NextResponse.json({ error: "No hay ningún período de pago finalizado" }, { status: 404 });
+    return NextResponse.json({ error: "No hay ningún período cerrado" }, { status: 404 });
   }
 
   const { buffer, filename } = await buildAuditoriaWorkbook(prisma, period, workerId ?? undefined, now);

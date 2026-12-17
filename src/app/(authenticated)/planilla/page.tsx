@@ -33,6 +33,7 @@ import {
   entryActivityLabel,
   entryDetailLabel,
 } from "@/lib/planilla/history";
+import { pickMostRecentClosed } from "@/lib/planilla/recent-closed-period";
 
 export const metadata = { title: "Planillas anteriores" };
 
@@ -55,7 +56,7 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
   const periods = await prisma.payPeriod.findMany({
     where: { isClosed: true },
     orderBy: { startDate: "desc" },
-    select: { id: true, periodNumber: true, startDate: true, endDate: true },
+    select: { id: true, periodNumber: true, startDate: true, endDate: true, isClosed: true },
   });
 
   if (periods.length === 0) {
@@ -71,21 +72,11 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
     );
   }
 
-  // The audit download is pinned to ONE period regardless of what is selected
-  // below: the most recent already-ended one, found with the same query the
-  // Pagos page runs for its "más reciente" chip (endDate < today, newest first,
-  // no agricultural-year scope, no isClosed filter). Matching that query is the
-  // requirement — the dates printed on the button must be the dates Jose reads
-  // off Pagos. The route re-runs it; this copy only labels the button.
-  const nowUtc = new Date();
-  const todayUtc = new Date(
-    Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate()),
-  );
-  const auditPeriod = await prisma.payPeriod.findFirst({
-    where: { endDate: { lt: todayUtc } },
-    orderBy: { endDate: "desc" },
-    select: { periodNumber: true, startDate: true, endDate: true },
-  });
+  // The audit download is pinned to ONE period regardless of which chip is
+  // selected: the newest closed one (same rule as the route). A period closed
+  // today is included immediately. Pagos still waits for endDate < today; this
+  // button does not.
+  const auditPeriod = pickMostRecentClosed(periods);
 
   // Selected period (default: most recent closed).
   const period = periods.find((p) => p.id === params.periodo) ?? periods[0];
@@ -197,11 +188,10 @@ export default async function PlanillasAnterioresPage({ searchParams }: Props) {
   const exportDiarioHref = `/api/planilla/export?${exportQuery}`;
   const exportSeptimosHref = `/api/planilla/septimos?${exportQuery}`;
 
-  // Auditoría: always the most recent already-ended period (auditPeriod above),
-  // never the one selected in the chips — hence no `periodo` in its query.
+  // Auditoría: always the newest closed period (auditPeriod above), never the
+  // chip that happens to be selected — hence no `periodo` in its query.
   const exportAuditoriaHref = `/api/planilla/auditoria${selectedWorker ? `?trabajador=${selectedWorker}` : ""}`;
-  // Same short form the Pagos chip prints ("12/8/2026" — no leading zeros), so
-  // the range on this button reads identically to the one on that page.
+  // "12/11/2026" — no leading zeros. The range is that closed period's own dates.
   const short = (d: Date) => {
     const [y, m, dd] = isoUTC(dayMsUTC(d)).split("-");
     return `${Number(dd)}/${Number(m)}/${y}`;
